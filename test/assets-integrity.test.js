@@ -49,11 +49,13 @@ describe('bundled assets & i18n integrity', () => {
     })
 
     const base = keySets[0]
-    for (const entry of keySets.slice(1)) {
-      assert.deepEqual(entry.keys, base.keys, `i18n keys mismatch between ${base.locale} and ${entry.locale}`)
+    for (const entry of keySets) {
       for (const k of entry.keys) {
         assert.ok(typeof entry.content[k] === 'string' && entry.content[k].length > 0, `empty translation for ${entry.locale}.${k}`)
       }
+    }
+    for (const entry of keySets.slice(1)) {
+      assert.deepEqual(entry.keys, base.keys, `i18n keys mismatch between ${base.locale} and ${entry.locale}`)
     }
   })
 })

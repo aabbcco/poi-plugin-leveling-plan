@@ -19,7 +19,7 @@ export const validatePlan = (plan, ship = null) => {
   const errors = []
   const isFarming = plan.type === 'farming'
 
-  if (isFarming && plan.targets) {
+  if (isFarming && Array.isArray(plan.targets)) {
     if (!plan.targets.length) {
       errors.push('at least one ship target is required')
     }
@@ -204,7 +204,7 @@ export const createPlan = (shipId, shipMasterId, startLevel, targetLevel, maps, 
   }
 
   if (type === 'farming') {
-    if (targets && targets.length > 0) {
+    if (Array.isArray(targets)) {
       return { ...base, targets }
     }
     return { ...base, shipMasterId, targetLevel }

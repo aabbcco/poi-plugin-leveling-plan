@@ -86,5 +86,13 @@
   "No remodel required": "无需改造",
   "Preset": "预设",
   "Search": "搜索",
-  "Failed to delete plan. Please try again.": "删除计划失败，请重试"
+  "Failed to delete plan. Please try again.": "删除计划失败，请重试",
+  "Show Ship Avatar Banner": "显示舰娘立绘横幅",
+  "EXP Multiplier": "经验倍率",
+  "Personal only": "仅看个人统计",
+  "Saved": "已保存",
+  "From Lv.": "起自 Lv.",
+  "Shortage": "缺口",
+  "Delayed remodel": "延迟改造（需在更高阶段消耗）",
+  "Delete Plan": "删除计划"
 }

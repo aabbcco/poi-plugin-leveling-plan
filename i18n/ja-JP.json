@@ -86,5 +86,13 @@
   "No remodel required": "改造不要",
   "Preset": "プリセット",
   "Search": "検索",
-  "Failed to delete plan. Please try again.": "計画の削除に失敗しました。もう一度お試しください"
+  "Failed to delete plan. Please try again.": "計画の削除に失敗しました。もう一度お試しください",
+  "Show Ship Avatar Banner": "艦娘グラフィックを表示",
+  "EXP Multiplier": "経験値倍率",
+  "Personal only": "個人統計のみ",
+  "Saved": "保存しました",
+  "From Lv.": "開始 Lv.",
+  "Shortage": "不足",
+  "Delayed remodel": "遅延改装（後の段階で消費）",
+  "Delete Plan": "計画を削除"
 }

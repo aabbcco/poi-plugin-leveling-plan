@@ -1,7 +1,18 @@
 import React, { Component } from 'react'
 import { connect } from 'react-redux'
 import { createSelector } from 'reselect'
-import { Card, Button, InputGroup, Tag, Collapse, Classes, Icon } from '@blueprintjs/core'
+import {
+  Card,
+  Button,
+  InputGroup,
+  NumericInput,
+  Checkbox,
+  Tag,
+  Collapse,
+  Classes,
+  Icon,
+  Intent,
+} from '@blueprintjs/core'
 import { SlotitemIcon } from 'views/components/etc/icon'
 import Fuse from 'fuse.js'
 import { equipListSelector, $equipTypesSelector } from '../../utils/selectors'
@@ -22,13 +33,12 @@ class EquipShipSelector extends Component {
       batchLevel: '',
     }
 
-    const fuseOptions = {
+    this.fuse = new Fuse([], {
       keys: ['name', 'typeName'],
       shouldSort: true,
       threshold: 0.4,
       ignoreLocation: true,
-    }
-    this.fuse = new Fuse([], fuseOptions)
+    })
     this._typesCache = null
     this._groupsCache = null
   }
@@ -72,7 +82,6 @@ class EquipShipSelector extends Component {
       this.updateFuseCollection(this.props.equipList)
     }
 
-    // 仅在 equipList 从空异步加载完成后回填已有目标的舰船名称
     const equipLoaded = this.props.equipList && this.props.equipList.length > 0
     const prevLoaded = prevProps.equipList && prevProps.equipList.length > 0
 
@@ -134,8 +143,7 @@ class EquipShipSelector extends Component {
 
     let filtered = equipList
     if (search) {
-      const results = this.fuse.search(search)
-      filtered = results.map(r => r.item)
+      filtered = this.fuse.search(search).map(r => r.item)
     }
 
     if (selectedTypeIds.size > 0) {
@@ -204,12 +212,13 @@ class EquipShipSelector extends Component {
   handleTargetLevelChange = (shipMasterId, value) => {
     const { targets } = this.state
     if (!targets[shipMasterId]) return
-    const level = parseInt(value, 10)
+    const trimmed = String(value).trim()
+    const level = trimmed === '' ? '' : parseInt(trimmed, 10)
     const nextTargets = {
       ...targets,
       [shipMasterId]: {
         ...targets[shipMasterId],
-        targetLevel: Number.isNaN(level) ? 0 : level,
+        targetLevel: trimmed === '' || Number.isNaN(level) ? '' : level,
       },
     }
     this.setState({ targets: nextTargets })
@@ -225,14 +234,10 @@ class EquipShipSelector extends Component {
     this.notifyChange(nextTargets)
   }
 
-  handleBatchLevelChange = (e) => {
-    this.setState({ batchLevel: e.target.value })
-  }
-
   handleApplyBatchLevel = () => {
     const { batchLevel, targets } = this.state
     const level = parseInt(batchLevel, 10)
-    if (isNaN(level) || level < 1 || level > MAX_LEVEL) {
+    if (!level || level < 1 || level > MAX_LEVEL) {
       this.setState({ batchLevel: '' })
       return
     }
@@ -260,7 +265,7 @@ class EquipShipSelector extends Component {
 
     if (!equipList || equipList.length === 0) {
       return (
-        <div className={Classes.TEXT_MUTED} style={{ padding: 10, textAlign: 'center' }}>
+        <div className={Classes.TEXT_MUTED} style={{ padding: 12, textAlign: 'center' }}>
           {__('No equipment data. Try syncing in Settings.')}
         </div>
       )
@@ -268,58 +273,57 @@ class EquipShipSelector extends Component {
 
     const availableTypes = this.getAvailableTypes(equipList, $equipTypes)
     const { groups, sortedTypeIds } = this.getGroupedEquipment(equipList, search, selectedTypeIds)
-
     const selectedTargetList = Object.values(targets)
 
     return (
       <div className="equip-ship-selector" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-        {/* Top: Search + Type Filter */}
         <div style={{ flexShrink: 0, marginBottom: 8 }}>
           <InputGroup
+            size="small"
             leftIcon="search"
             placeholder={__('Search equipment...')}
             value={search}
             onChange={this.handleSearchChange}
             style={{ marginBottom: 8 }}
           />
-          <div className="type-filter-grid" style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(56px, 1fr))',
-            gap: 4,
-            maxHeight: 100,
-            overflowY: 'auto',
-          }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(60px, 1fr))',
+              gap: 4,
+              maxHeight: 92,
+              overflowY: 'auto',
+            }}
+          >
             {availableTypes.map(t => {
               const isSelected = selectedTypeIds.has(t.id)
               return (
                 <div
                   key={t.id}
-                  onClick={() => this.handleTypeToggle(t.id)}
                   title={t.name}
+                  onClick={() => this.handleTypeToggle(t.id)}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    cursor: 'pointer',
-                    opacity: isSelected ? 1 : 0.45,
-                    padding: '2px 2px',
+                    gap: 2,
+                    padding: '2px 4px',
                     borderRadius: 3,
-                    background: isSelected ? 'rgba(33, 150, 243, 0.12)' : 'transparent',
+                    cursor: 'pointer',
+                    border: `1px solid ${isSelected ? 'var(--lp-primary)' : 'transparent'}`,
+                    background: isSelected ? 'var(--lp-primary-soft)' : 'transparent',
+                    opacity: isSelected ? 1 : 0.65,
                   }}
                 >
-                  <div style={{
-                    width: 14, height: 14,
-                    border: '1px solid rgba(255,255,255,0.3)',
-                    background: isSelected ? '#2196F3' : 'transparent',
-                    marginRight: 6,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    borderRadius: 2,
-                    flexShrink: 0,
-                  }}>
-                    {isSelected && <span style={{ color: '#fff', fontSize: 10 }}>✓</span>}
-                  </div>
-                  <div className="equip-icon-wrapper" style={{ width: 32, height: 32 }}>
+                  <Checkbox
+                    checked={isSelected}
+                    onClick={e => e.stopPropagation()}
+                    onChange={() => this.handleTypeToggle(t.id)}
+                    style={{ margin: 0, minHeight: 0 }}
+                  />
+                  <div
+                    className="equip-icon-wrapper"
+                    style={{ width: 28, height: 28 }}
+                  >
                     <SlotitemIcon slotitemId={t.iconId} />
                   </div>
                 </div>
@@ -328,43 +332,29 @@ class EquipShipSelector extends Component {
           </div>
         </div>
 
-        {/* Middle: Equipment List */}
-        <div className="equip-list-scroll" style={{
-          flex: 1,
-          overflowY: 'auto',
-          minHeight: 0,
-          marginBottom: 8,
-        }}>
+        <div style={{ flex: 1, overflowY: 'auto', minHeight: 0, marginBottom: 8 }}>
           {sortedTypeIds.map(typeId => (
-            <div key={typeId} className="type-group">
+            <div key={typeId}>
               {groups[typeId].map(eq => {
                 const isExpanded = expandedEquipIds.has(eq.id)
                 return (
-                  <Card key={eq.id} elevation={0} style={{
-                    marginBottom: 4,
-                    padding: 6,
-                    borderRadius: 3,
-                  }}>
+                  <Card key={eq.id} elevation={0} style={{ marginBottom: 4, padding: 6 }}>
                     <div
-                      style={{ display: 'flex', alignItems: 'center', cursor: 'pointer' }}
+                      style={{ display: 'flex', alignItems: 'center', cursor: 'pointer', gap: 8 }}
                       onClick={() => this.handleExpandToggle(eq.id)}
                     >
-                      <div className="equip-icon-wrapper" style={{ width: 36, height: 36, marginRight: 8 }}>
+                      <div className="equip-icon-wrapper" style={{ width: 32, height: 32 }}>
                         <SlotitemIcon slotitemId={eq.iconId} />
                       </div>
-                      <div style={{ flex: 1, fontSize: '0.9em' }}>
-                        {eq.name}
-                      </div>
-                      <div style={{ fontSize: '0.75em', opacity: 0.5, marginRight: 4 }}>
-                        {eq.ships.length}
-                      </div>
+                      <span style={{ flex: 1, fontSize: 13 }}>{eq.name}</span>
+                      <Tag minimal round>{eq.ships.length}</Tag>
                       <Icon icon={isExpanded ? 'chevron-up' : 'chevron-down'} />
                     </div>
                     <Collapse isOpen={isExpanded}>
-                      <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-                        {eq.ships.map((s) => {
-                          const isChecked = !!targets[s.shipId]
+                      <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid var(--lp-divider)' }}>
+                        {eq.ships.map(s => {
                           const target = targets[s.shipId]
+                          const isChecked = Boolean(target)
                           return (
                             <div
                               key={`${s.shipId}-${s.providerId}`}
@@ -373,41 +363,32 @@ class EquipShipSelector extends Component {
                                 alignItems: 'center',
                                 padding: '3px 6px',
                                 marginBottom: 2,
-                                background: isChecked ? 'rgba(33, 150, 243, 0.12)' : 'transparent',
+                                background: isChecked ? 'var(--lp-primary-soft)' : 'transparent',
                                 borderRadius: 3,
                                 gap: 6,
                               }}
                             >
-                              <input
-                                type="checkbox"
+                              <Checkbox
                                 checked={isChecked}
                                 onChange={() => this.handleCheckShip(
                                   s.shipId, s.shipName, s.providerId, s.providerName
                                 )}
-                                style={{ flexShrink: 0 }}
+                                label={s.shipName || s.providerName}
+                                style={{ flex: 1, margin: 0, fontSize: 12 }}
                               />
-                              <span style={{ flex: 1, fontSize: '0.85em' }}>
-                                {s.shipName || s.providerName}
-                              </span>
-                              <Tag minimal style={{ fontSize: '0.7em' }}>
-                                Lv.{s.level}
-                              </Tag>
+                              <Tag minimal className="lp-tabular">Lv.{s.level}</Tag>
                               {isChecked && (
-                                <input
-                                  type="number"
-                                  value={target ? target.targetLevel : ''}
-                                  onChange={(e) => this.handleTargetLevelChange(s.shipId, e.target.value)}
-                                  onClick={(e) => e.stopPropagation()}
-                                  min={1}
-                                  max={MAX_LEVEL}
-                                  style={{
-                                    width: 50,
-                                    height: 22,
-                                    fontSize: '0.8em',
-                                    textAlign: 'center',
-                                    borderRadius: 3,
-                                  }}
-                                />
+                                <div style={{ width: 58, flexShrink: 0 }}>
+                                  <NumericInput
+                                    fill
+                                    size="small"
+                                    buttonPosition="none"
+                                    value={target && target.targetLevel !== '' ? String(target.targetLevel) : ''}
+                                    onValueChange={(_, valueAsString) => this.handleTargetLevelChange(s.shipId, valueAsString)}
+                                    min={1}
+                                    max={MAX_LEVEL}
+                                  />
+                                </div>
                               )}
                             </div>
                           )
@@ -426,38 +407,25 @@ class EquipShipSelector extends Component {
           )}
         </div>
 
-        {/* Bottom: Selected Targets Summary */}
         {selectedTargetList.length > 0 && (
-          <div style={{
-            flexShrink: 0,
-            borderTop: '1px solid rgba(255,255,255,0.1)',
-            paddingTop: 8,
-            marginTop: 4,
-          }}>
+          <div style={{ flexShrink: 0, borderTop: '1px solid var(--lp-divider)', paddingTop: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', marginBottom: 6, gap: 6 }}>
-              <span style={{ fontSize: '0.85em', fontWeight: 'bold' }}>
+              <strong style={{ fontSize: 12 }}>
                 {__('Selected')} ({selectedTargetList.length}):
-              </span>
-              <input
-                type="number"
-                value={batchLevel}
-                onChange={this.handleBatchLevelChange}
-                placeholder={__('Target Level')}
-                min={1}
-                max={MAX_LEVEL}
-                style={{
-                  width: 60,
-                  height: 24,
-                  fontSize: '0.8em',
-                  textAlign: 'center',
-                  borderRadius: 3,
-                }}
-              />
-              <Button
-                className={Classes.SMALL}
-                onClick={this.handleApplyBatchLevel}
-                disabled={!batchLevel}
-              >
+              </strong>
+              <div style={{ width: 84, flexShrink: 0 }}>
+                <NumericInput
+                  fill
+                  size="small"
+                  buttonPosition="none"
+                  value={batchLevel}
+                  onValueChange={(_, valueAsString) => this.setState({ batchLevel: valueAsString })}
+                  placeholder={__('Target Level')}
+                  min={1}
+                  max={MAX_LEVEL}
+                />
+              </div>
+              <Button size="small" onClick={this.handleApplyBatchLevel} disabled={!batchLevel}>
                 {__('Apply All')}
               </Button>
             </div>
@@ -465,8 +433,9 @@ class EquipShipSelector extends Component {
               {selectedTargetList.map(t => (
                 <Tag
                   key={t.shipMasterId}
+                  minimal
+                  intent={Intent.PRIMARY}
                   onRemove={() => this.handleRemoveTarget(t.shipMasterId)}
-                  style={{ fontSize: '0.8em' }}
                 >
                   {t.shipName} → Lv.{t.targetLevel}
                 </Tag>

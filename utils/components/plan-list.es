@@ -1,5 +1,5 @@
 import React, { Component } from 'react'
-import { Nav, NavItem } from 'react-bootstrap'
+import { Button, ButtonGroup, NonIdealState } from '@blueprintjs/core'
 import { connect } from 'react-redux'
 import _ from 'lodash'
 import PlanItem from './plan-item'
@@ -9,92 +9,106 @@ import {
   completedPlanDetailsSelector,
   $shipsSelector,
   kaisouMaterialsSelector,
+  planSettingsSelector,
 } from '../../utils/selectors'
 
 const { __ } = window.i18n['poi-plugin-leveling-plan']
 const EMPTY_ARRAY = []
 const EMPTY_OBJECT = {}
 
-// 计划列表组件
 class PlanList extends Component {
-  constructor(props) {
-    super(props)
-    this.state = {
-      activeTab: 'active', // 'all' | 'active' | 'completed'
-    }
+  state = {
+    activeFilter: 'active',
   }
 
-  handleTabSelect = (activeTab) => {
-    this.setState({ activeTab })
+  handleFilterSelect = (activeFilter) => {
+    this.setState({ activeFilter })
   }
 
   render() {
-    const { activeTab } = this.state
-    const { allPlans, activePlans, completedPlans, onEdit, onDelete, onComplete, $ships, resources, useitems, kaisouMaterials } = this.props
+    const { activeFilter } = this.state
+    const {
+      allPlans,
+      activePlans,
+      completedPlans,
+      onEdit,
+      onDelete,
+      onComplete,
+      $ships,
+      resources,
+      useitems,
+      kaisouMaterials,
+      showShipAvatar,
+    } = this.props
 
-    // 根据当前标签页选择要显示的计划
-    let displayPlans = []
-    if (activeTab === 'all') {
-      displayPlans = allPlans
-    } else if (activeTab === 'active') {
-      displayPlans = activePlans
-    } else if (activeTab === 'completed') {
-      displayPlans = completedPlans
-    }
+    const displayPlans = activeFilter === 'all'
+      ? allPlans
+      : (activeFilter === 'completed' ? completedPlans : activePlans)
 
     return (
-      <div className="plan-list">
-        {/* 标签页导航 */}
-        <Nav bsStyle="tabs" activeKey={activeTab} onSelect={this.handleTabSelect}>
-          <NavItem eventKey="active">
-            {__('Active')} ({activePlans.length})
-          </NavItem>
-          <NavItem eventKey="completed">
-            {__('Completed')} ({completedPlans.length})
-          </NavItem>
-          <NavItem eventKey="all">
-            {__('All')} ({allPlans.length})
-          </NavItem>
-        </Nav>
-
-        {/* 计划列表 */}
-        <div className="plan-list-content">
-          {displayPlans.length === 0 ? (
-            <div className="empty-message">
-              {__('No plans yet')}
-            </div>
-          ) : (
-            displayPlans.map(plan => (
-              <PlanItem
-                key={plan.id}
-                planDetail={plan}
-                onEdit={onEdit}
-                onDelete={onDelete}
-                onComplete={onComplete}
-                $ships={$ships}
-                resources={resources}
-                useitems={useitems}
-                kaisouMaterials={kaisouMaterials}
-              />
-            ))
-          )}
+      <div>
+        <div style={{ marginBottom: 10 }}>
+          <ButtonGroup>
+            <Button
+              size="small"
+              active={activeFilter === 'active'}
+              onClick={() => this.handleFilterSelect('active')}
+            >
+              {__('Active')} ({activePlans.length})
+            </Button>
+            <Button
+              size="small"
+              active={activeFilter === 'completed'}
+              onClick={() => this.handleFilterSelect('completed')}
+            >
+              {__('Completed')} ({completedPlans.length})
+            </Button>
+            <Button
+              size="small"
+              active={activeFilter === 'all'}
+              onClick={() => this.handleFilterSelect('all')}
+            >
+              {__('All')} ({allPlans.length})
+            </Button>
+          </ButtonGroup>
         </div>
+
+        {displayPlans.length === 0 ? (
+          <NonIdealState
+            icon="clipboard"
+            title={__('No plans yet')}
+            className="lp-empty-state"
+          />
+        ) : (
+          displayPlans.map(plan => (
+            <PlanItem
+              key={plan.id}
+              planDetail={plan}
+              onEdit={onEdit}
+              onDelete={onDelete}
+              onComplete={onComplete}
+              $ships={$ships}
+              resources={resources}
+              useitems={useitems}
+              kaisouMaterials={kaisouMaterials}
+              showShipAvatar={showShipAvatar}
+            />
+          ))
+        )}
       </div>
     )
   }
 }
 
-// Redux 连接（不处理equips，避免大量计算）
-const mapStateToProps = (state) => {
-  return {
-    allPlans: allPlanDetailsSelector(state),
-    activePlans: activePlanDetailsSelector(state),
-    completedPlans: completedPlanDetailsSelector(state),
-    $ships: $shipsSelector(state),
-    resources: _.get(state, 'info.resources', EMPTY_ARRAY),
-    useitems: _.get(state, 'info.useitems', EMPTY_OBJECT),
-    kaisouMaterials: kaisouMaterialsSelector(state),
-  }
-}
+const mapStateToProps = (state) => ({
+  allPlans: allPlanDetailsSelector(state),
+  activePlans: activePlanDetailsSelector(state),
+  completedPlans: completedPlanDetailsSelector(state),
+  $ships: $shipsSelector(state),
+  resources: _.get(state, 'info.resources', EMPTY_ARRAY),
+  useitems: _.get(state, 'info.useitems', EMPTY_OBJECT),
+  kaisouMaterials: kaisouMaterialsSelector(state),
+  showShipAvatar: planSettingsSelector(state).showShipAvatar,
+})
 
 export default connect(mapStateToProps)(PlanList)

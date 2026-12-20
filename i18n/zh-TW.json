@@ -86,5 +86,13 @@
   "No remodel required": "無需改造",
   "Preset": "預設",
   "Search": "搜尋",
-  "Failed to delete plan. Please try again.": "刪除計劃失敗，請重試"
+  "Failed to delete plan. Please try again.": "刪除計劃失敗，請重試",
+  "Show Ship Avatar Banner": "顯示艦娘立繪橫幅",
+  "EXP Multiplier": "經驗倍率",
+  "Personal only": "僅看個人統計",
+  "Saved": "已儲存",
+  "From Lv.": "起自 Lv.",
+  "Shortage": "缺口",
+  "Delayed remodel": "延遲改造（需在更高階段消耗）",
+  "Delete Plan": "刪除計劃"
 }

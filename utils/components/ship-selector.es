@@ -2,8 +2,7 @@ import React, { Component } from 'react'
 import PropTypes from 'prop-types'
 import { connect } from 'react-redux'
 import { createSelector } from 'reselect'
-import { Button, InputGroup, Tab, Tabs, Classes, Intent, Icon } from '@blueprintjs/core'
-import { Popover } from 'views/components/etc/overlay'
+import { Button, InputGroup, Tab, Tabs, Classes, Intent, Icon, Popover } from '@blueprintjs/core'
 import classnames from 'classnames'
 import _ from 'lodash'
 import Fuse from 'fuse.js'
@@ -13,9 +12,9 @@ import { catMap, searchOptions } from '../../utils/constants'
 
 const { __ } = window.i18n['poi-plugin-leveling-plan']
 
-// Styled Components
 const Wrapper = styled.div`
-  .bp5-tab-panel,
+  padding: 6px;
+
   .bp6-tab-panel {
     margin-top: 0;
   }
@@ -24,11 +23,11 @@ const Wrapper = styled.div`
 const ShipList = styled.ul`
   padding: 0;
   margin: 0;
-  height: 30em;
-  max-height: calc(100vh - 12em);
-  overflow-y: scroll;
+  height: 24em;
+  max-height: calc(100vh - 14em);
+  overflow-y: auto;
   width: 20em;
-  
+
   span {
     cursor: pointer;
   }
@@ -36,18 +35,19 @@ const ShipList = styled.ul`
 
 const ShipItem = styled.li`
   display: flex;
-  padding: 0.5em 1em;
+  padding: 0.45em 0.9em;
 `
 
 const ShipLv = styled.span`
-  width: 4em;
+  width: 4.2em;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
 `
 
 const ShipName = styled.span`
   flex: 1;
 `
 
-// 舰船选择菜单组件
 class ShipSelectorMenu extends Component {
   static propTypes = {
     ships: PropTypes.array.isRequired,
@@ -63,13 +63,12 @@ class ShipSelectorMenu extends Component {
       selectedTab: 'all',
     }
 
-    const fuseOptions = {
+    this.fuse = new Fuse(props.ships, {
       keys: ['api_name', 'api_yomi'],
       shouldSort: true,
       threshold: 0.3,
       ignoreLocation: true,
-    }
-    this.fuse = new Fuse(props.ships, fuseOptions)
+    })
   }
 
   componentDidUpdate(prevProps) {
@@ -101,14 +100,14 @@ class ShipSelectorMenu extends Component {
 
     const sortOrders = isMaster
       ? [
-          ship => (rankMap ? rankMap.get(ship.api_id) : 0),
-          ship => ship.api_name,
-        ]
+        ship => (rankMap ? rankMap.get(ship.api_id) : 0),
+        ship => ship.api_name,
+      ]
       : [
-          ship => (rankMap ? rankMap.get(ship.api_id) : 0),
-          ship => -ship.api_lv,
-          ship => -ship.api_exp,
-        ]
+        ship => (rankMap ? rankMap.get(ship.api_id) : 0),
+        ship => -ship.api_lv,
+        ship => -ship.api_exp,
+      ]
 
     return (
       <ShipList>
@@ -148,18 +147,21 @@ class ShipSelectorMenu extends Component {
     return (
       <Wrapper>
         <InputGroup
+          size="small"
+          leftIcon="search"
           value={query}
           placeholder={__('Search')}
           onChange={this.handleQueryChange}
-          rightElement={
+          style={{ marginBottom: 6 }}
+          rightElement={query ? (
             <Button
-              minimal
+              variant="minimal"
+              size="small"
               onClick={this.handleClear}
               intent={Intent.WARNING}
-            >
-              <Icon icon="cross" />
-            </Button>
-          }
+              icon={<Icon icon="cross" />}
+            />
+          ) : undefined}
         />
 
         <Tabs
@@ -183,7 +185,6 @@ class ShipSelectorMenu extends Component {
   }
 }
 
-// 舰船选择器主组件
 class ShipSelectorImpl extends Component {
   static propTypes = {
     value: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
@@ -192,7 +193,6 @@ class ShipSelectorImpl extends Component {
     placeholder: PropTypes.string,
     ships: PropTypes.array.isRequired,
     mode: PropTypes.string,
-    portalContainer: PropTypes.object,
   }
 
   handleSelect = (shipId) => {
@@ -200,11 +200,11 @@ class ShipSelectorImpl extends Component {
   }
 
   render() {
-    const { value, disabled, placeholder, ships, mode, portalContainer } = this.props
+    const { value, disabled, placeholder, ships, mode } = this.props
     const isMaster = mode === 'master'
 
-    const selectedShip = value 
-      ? _.find(ships, s => s.api_id === parseInt(value))
+    const selectedShip = value
+      ? _.find(ships, s => s.api_id === parseInt(value, 10))
       : null
 
     const buttonText = selectedShip
@@ -215,13 +215,14 @@ class ShipSelectorImpl extends Component {
       <Popover
         content={<ShipSelectorMenu ships={ships} onSelect={this.handleSelect} mode={mode} />}
         disabled={disabled}
-        usePortal={true}
-        portalContainer={portalContainer}
+        placement="bottom-start"
+        targetTagName="div"
       >
         <Button
           disabled={disabled}
           text={buttonText}
-          rightIcon="caret-down"
+          endIcon="caret-down"
+          alignText="start"
           fill
         />
       </Popover>
@@ -229,7 +230,6 @@ class ShipSelectorImpl extends Component {
   }
 }
 
-// Redux 连接
 const mapStateToProps = createSelector(
   [shipMenuDataSelector],
   (ships) => ({

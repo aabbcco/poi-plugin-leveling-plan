@@ -7,7 +7,7 @@ import {
 import { exp } from './constants'
 import { getMapExp, calcBattleExp } from './exp-calculator'
 import { calcPlanDetail, formatMapName } from './plan-helpers'
-import { PLUGIN_KEY, KEY_PLANS, KEY_SETTINGS, KEY_STATS } from './config-helper'
+import { PLUGIN_KEY, KEY_PLANS, KEY_SETTINGS, KEY_STATS, normalizeSettings } from './config-helper'
 import { getFarmingMap, composeEquipmentList } from './equip-provider'
 import { buildRemodelIndex, getShipRemodelDetail, addCost, emptyCost } from './kaisou-cost'
 
@@ -96,12 +96,8 @@ export const plansSelector = createSelector(
 
 // 计划设置
 export const planSettingsSelector = createSelector(
-  [state => state.config],
-  config => _.get(config, KEY_SETTINGS, {
-    defaultRank: 0,
-    defaultIsFlagship: true,
-    defaultIsMVP: false,
-  })
+  [state => _.get(state.config, KEY_SETTINGS)],
+  rawSettings => normalizeSettings(rawSettings)
 )
 
 // 所有计划（数组，按创建时间倒序）

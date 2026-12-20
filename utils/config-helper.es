@@ -14,16 +14,31 @@ export const modifyPlans = (modify) => {
   config.set(KEY_PLANS, modify(oldPlans))
 }
 
+export const DEFAULT_SETTINGS = {
+  defaultRank: 0,
+  defaultIsFlagship: true,
+  defaultIsMVP: false,
+  showShipAvatar: true,
+}
+
+export const normalizeSettings = (raw) => {
+  const result = { ...DEFAULT_SETTINGS }
+  if (raw && typeof raw === 'object') {
+    Object.keys(DEFAULT_SETTINGS).forEach(key => {
+      if (raw[key] !== undefined && raw[key] !== null) {
+        result[key] = raw[key]
+      }
+    })
+  }
+  return result
+}
+
 /**
  * 修改设置数据
  * @param {function} modify - 修改函数，接收旧的 settings 对象，返回新的 settings 对象
  */
 export const modifySettings = (modify) => {
-  const oldSettings = config.get(KEY_SETTINGS, {
-    defaultRank: 0,
-    defaultIsFlagship: true,
-    defaultIsMVP: false,
-  })
+  const oldSettings = normalizeSettings(config.get(KEY_SETTINGS, {}))
   config.set(KEY_SETTINGS, modify(oldSettings))
 }
 

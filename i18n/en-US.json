@@ -86,5 +86,13 @@
   "No remodel required": "No remodel required",
   "Preset": "Preset",
   "Search": "Search",
-  "Failed to delete plan. Please try again.": "Failed to delete plan. Please try again."
+  "Failed to delete plan. Please try again.": "Failed to delete plan. Please try again.",
+  "Show Ship Avatar Banner": "Show Ship Avatar Banner",
+  "EXP Multiplier": "EXP Multiplier",
+  "Personal only": "Personal only",
+  "Saved": "Saved",
+  "From Lv.": "From Lv.",
+  "Shortage": "Shortage",
+  "Delayed remodel": "Delayed remodel (requires later level)",
+  "Delete Plan": "Delete Plan"
 }

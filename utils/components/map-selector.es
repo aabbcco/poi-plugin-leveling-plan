@@ -1,5 +1,5 @@
 import React, { Component } from 'react'
-import { Button, InputGroup, MenuItem, Tag, Tab, Tabs, Popover } from '@blueprintjs/core'
+import { Button, InputGroup, Menu, MenuItem, Tag, Tab, Tabs, Popover, Icon, Intent } from '@blueprintjs/core'
 import { EXP_BY_POI_DB, frequentMaps, WORLD_NAMES } from '../../utils/constants'
 import { formatMapName } from '../../utils/plan-helpers'
 
@@ -18,14 +18,13 @@ const getWorldGroups = () => {
 class MapSelector extends Component {
   constructor(props) {
     super(props)
+    this.worldGroups = getWorldGroups()
+    this.worlds = Object.keys(this.worldGroups).sort((a, b) => Number(a) - Number(b))
     this.state = {
       isOpen: false,
       searchQuery: '',
-      activeWorld: null,
+      activeWorld: this.worlds[0] || null,
     }
-    this.worldGroups = getWorldGroups()
-    this.worlds = Object.keys(this.worldGroups).sort((a, b) => Number(a) - Number(b))
-    this.state.activeWorld = this.worlds[0] || null
   }
 
   toggleMap = (mapId) => {
@@ -50,35 +49,30 @@ class MapSelector extends Component {
   renderPopoverContent = () => {
     const { value = [] } = this.props
     const { activeWorld, searchQuery } = this.state
-    const worlds = this.worlds
-
     const valueStrings = value.map(String)
 
-    const filteredMaps = searchQuery
-      ? Object.keys(EXP_BY_POI_DB).filter(id => formatMapName(id).includes(searchQuery))
+    const trimmedQuery = searchQuery.trim()
+    const filteredMaps = trimmedQuery
+      ? Object.keys(EXP_BY_POI_DB).filter(id => formatMapName(id).includes(trimmedQuery))
       : null
 
     return (
-      <div className="map-selector-tabs">
-        <div className="map-selector-popover-header">
-          <span className="map-selector-popover-title">{__('Select maps')}</span>
-          <Button
-            minimal
-            small
-            icon="cross"
-            onClick={this.closePopover}
-          />
+      <div style={{ minWidth: 280, padding: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+          <strong style={{ fontSize: 13 }}>{__('Select maps')}</strong>
+          <Button variant="minimal" size="small" icon="cross" aria-label={__('Cancel')} onClick={this.closePopover} />
         </div>
-        <div className="map-selector-popover-search">
+        <div style={{ marginBottom: 8 }}>
           <InputGroup
+            size="small"
             leftIcon="search"
             placeholder={__('Search map')}
             value={searchQuery}
-            onChange={(e) => this.setState({ searchQuery: e.target.value })}
+            onChange={e => this.setState({ searchQuery: e.target.value })}
           />
         </div>
         {filteredMaps ? (
-          <div className="map-selector-tab-panel">
+          <Menu style={{ maxHeight: 240, overflowY: 'auto' }}>
             {filteredMaps.map(mapId => (
               <MenuItem
                 key={mapId}
@@ -89,24 +83,24 @@ class MapSelector extends Component {
               />
             ))}
             {filteredMaps.length === 0 && (
-              <div style={{ padding: 8, color: '#888' }}>{__('No results')}</div>
+              <div style={{ padding: 8, opacity: 0.65 }}>{__('No results')}</div>
             )}
-          </div>
+          </Menu>
         ) : (
           <Tabs
             id="map-world-tabs"
             selectedTabId={activeWorld}
-            onChange={(id) => this.setState({ activeWorld: id })}
+            onChange={id => this.setState({ activeWorld: id })}
             renderActiveTabPanelOnly
             vertical
           >
-            {worlds.map(world => (
+            {this.worlds.map(world => (
               <Tab
                 key={world}
                 id={world}
                 title={`${world} · ${WORLD_NAMES[world] || ''}`}
-                panel={
-                  <div className="map-selector-tab-panel">
+                panel={(
+                  <Menu style={{ maxHeight: 240, overflowY: 'auto', minWidth: 120 }}>
                     {this.worldGroups[world].map(mapId => (
                       <MenuItem
                         key={mapId}
@@ -116,8 +110,8 @@ class MapSelector extends Component {
                         shouldDismissPopover={false}
                       />
                     ))}
-                  </div>
-                }
+                  </Menu>
+                )}
               />
             ))}
           </Tabs>
@@ -132,51 +126,71 @@ class MapSelector extends Component {
     const selectedMaps = valueStrings.filter(id => EXP_BY_POI_DB[id] !== undefined)
 
     return (
-      <div className="map-selector">
-        <div className="quick-select-buttons" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 6 }}>
+      <div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 8 }}>
           {frequentMaps.map(mapId => {
             const idStr = String(mapId)
             const isSelected = valueStrings.includes(idStr)
             return (
-              <button
+              <Tag
                 key={mapId}
-                type="button"
-                className={`map-quick-chip ${isSelected ? 'selected' : ''}`}
+                interactive
+                minimal={!isSelected}
+                intent={isSelected ? Intent.PRIMARY : Intent.NONE}
+                className="lp-tabular"
                 onClick={() => this.toggleMap(mapId)}
               >
                 {formatMapName(idStr)}
-              </button>
+              </Tag>
             )
           })}
         </div>
         <Popover
           isOpen={this.state.isOpen}
-          onClose={() => this.setState({ isOpen: false, searchQuery: '' })}
-          popoverClassName="map-selector-popover"
-          usePortal={false}
+          onInteraction={nextOpenState => this.setState(prev => ({
+            isOpen: nextOpenState,
+            searchQuery: nextOpenState ? prev.searchQuery : '',
+          }))}
           minimal
-          content={this.state.isOpen ? this.renderPopoverContent() : null}
+          placement="bottom-start"
+          content={this.state.isOpen ? this.renderPopoverContent() : undefined}
+          targetTagName="div"
         >
           <div
-            className="map-selector-trigger"
-            onClick={() => this.setState({ isOpen: !this.state.isOpen })}
+            role="button"
+            tabIndex={0}
+            className="bp6-input"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              minHeight: 32,
+              height: 'auto',
+              padding: '4px 8px',
+              cursor: 'pointer',
+            }}
           >
             {selectedMaps.length > 0 ? (
-              <div className="map-selector-trigger-tags">
+              <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 4 }}>
                 {selectedMaps.map(mapId => (
                   <Tag
                     key={mapId}
-                    onRemove={(e) => { e.stopPropagation(); this.handleTagRemove(mapId) }}
                     minimal
+                    intent={Intent.PRIMARY}
+                    onRemove={e => {
+                      e.stopPropagation()
+                      this.handleTagRemove(mapId)
+                    }}
                   >
                     {formatMapName(mapId)}
                   </Tag>
                 ))}
-              </div>
+              </span>
             ) : (
-              <span className="map-selector-trigger-placeholder">{__('Click to select maps')}</span>
+              <span style={{ opacity: 0.65 }}>{__('Click to select maps')}</span>
             )}
-            <Button minimal icon="double-caret-vertical" style={{ minHeight: 24, flexShrink: 0 }} />
+            <Icon icon="double-caret-vertical" style={{ flexShrink: 0, opacity: 0.7 }} />
           </div>
         </Popover>
       </div>

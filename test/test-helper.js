@@ -4,6 +4,7 @@ const Module = require('module')
 const DIST_DIR = path.resolve(__dirname, '..', 'dist')
 
 const mockedModules = new Map()
+const savedCacheEntries = new Map()
 const originalResolveFilename = Module._resolveFilename
 
 Module._resolveFilename = function patchedResolve(request, parent, isMain, options) {
@@ -14,6 +15,12 @@ Module._resolveFilename = function patchedResolve(request, parent, isMain, optio
 }
 
 function mockModule(id, exportsObj) {
+  if (!savedCacheEntries.has(id)) {
+    savedCacheEntries.set(id, {
+      hadEntry: Object.prototype.hasOwnProperty.call(require.cache, id),
+      entry: require.cache[id],
+    })
+  }
   mockedModules.set(id, true)
   require.cache[id] = {
     id,
@@ -21,6 +28,18 @@ function mockModule(id, exportsObj) {
     loaded: true,
     exports: exportsObj,
   }
+}
+
+function resetMocks() {
+  for (const [id, saved] of savedCacheEntries.entries()) {
+    if (saved.hadEntry) {
+      require.cache[id] = saved.entry
+    } else {
+      delete require.cache[id]
+    }
+  }
+  savedCacheEntries.clear()
+  mockedModules.clear()
 }
 
 function getByPath(obj, dotPath, fallback) {
@@ -122,6 +141,7 @@ function clearDistCache() {
 module.exports = {
   DIST_DIR,
   mockModule,
+  resetMocks,
   resetWindow,
   loadDist,
   clearDistCache,

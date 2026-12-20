@@ -1,39 +1,35 @@
-import React, { Component } from 'react'
+import React from 'react'
+import { NonIdealState } from '@blueprintjs/core'
 import { connect } from 'react-redux'
 import { FarmingPlanItem } from './plan-item'
-import { farmingPlanDetailsSelector } from '../../utils/selectors'
+import { farmingPlanDetailsSelector, planSettingsSelector } from '../../utils/selectors'
 
 const { __ } = window.i18n['poi-plugin-leveling-plan']
 
-class FarmingPlanList extends Component {
-  render() {
-    const { plans, onEdit, onDelete } = this.props
-
-    return (
-      <div className="plan-list">
-        <div className="plan-list-content">
-          {plans.length === 0 ? (
-            <div className="empty-message">
-              {__('No farming plans yet')}
-            </div>
-          ) : (
-            plans.map(plan => (
-              <FarmingPlanItem
-                key={plan.id}
-                planDetail={plan}
-                onEdit={onEdit}
-                onDelete={onDelete}
-              />
-            ))
-          )}
-        </div>
-      </div>
-    )
-  }
-}
+const FarmingPlanList = ({ plans, showShipAvatar, onEdit, onDelete }) => (
+  <div>
+    {plans.length === 0 ? (
+      <NonIdealState
+        icon="grid-view"
+        title={__('No farming plans yet')}
+      />
+    ) : (
+      plans.map(plan => (
+        <FarmingPlanItem
+          key={plan.id}
+          planDetail={plan}
+          showShipAvatar={showShipAvatar}
+          onEdit={onEdit}
+          onDelete={onDelete}
+        />
+      ))
+    )}
+  </div>
+)
 
 const mapStateToProps = (state) => ({
   plans: farmingPlanDetailsSelector(state),
+  showShipAvatar: planSettingsSelector(state).showShipAvatar,
 })
 
 export default connect(mapStateToProps)(FarmingPlanList)

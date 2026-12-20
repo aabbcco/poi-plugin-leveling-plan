@@ -1,6 +1,6 @@
 {
   "name": "poi-plugin-leveling-plan",
-  "version": "0.2.5",
+  "version": "0.3.0",
   "description": "Leveling plan plugin for poi",
   "main": "index.js",
   "keywords": [
@@ -49,7 +49,7 @@
     "clean": "node scripts/clean-js.js --all"
   },
   "peerDependencies": {
-    "@blueprintjs/core": "^5.7.0 || ^6.0.0",
+    "@blueprintjs/core": "^6.0.0",
     "classnames": "^2.0.0",
     "fuse.js": "^6.0.0 || ^7.0.0",
     "react": "^18.0.0",

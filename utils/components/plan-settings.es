@@ -1,62 +1,134 @@
 import React, { Component } from 'react'
-import { Panel, FormGroup, ControlLabel, FormControl, Button } from 'react-bootstrap'
+import {
+  FormGroup,
+  HTMLSelect,
+  Switch,
+  Button,
+  HTMLTable,
+  InputGroup,
+  Tag,
+  Intent,
+  Icon,
+} from '@blueprintjs/core'
 import { connect } from 'react-redux'
 import { createSelector } from 'reselect'
-import { planSettingsSelector, personalStatsSelector, equipSyncMetaSelector, kaisouSyncMetaSelector } from '../../utils/selectors'
-import { expLevel, EXP_BY_POI_DB } from '../../utils/constants'
+import {
+  planSettingsSelector,
+  personalStatsSelector,
+  equipSyncMetaSelector,
+  kaisouSyncMetaSelector,
+} from '../../utils/selectors'
+import { DEFAULT_SETTINGS } from '../../utils/config-helper'
+import { expLevel, expPercent, EXP_BY_POI_DB } from '../../utils/constants'
 import { getMapExp } from '../../utils/exp-calculator'
 import { formatMapName } from '../../utils/plan-helpers'
+import { SectionCard, SyncGrid } from './ui-styles'
 
 const { __ } = window.i18n['poi-plugin-leveling-plan']
 
 const MapExperienceOverview = ({ personalStats }) => {
-  const mapIds = Object.keys(EXP_BY_POI_DB).sort((a, b) => Number(a) - Number(b))
+  const [search, setSearch] = React.useState('')
+  const [personalOnly, setPersonalOnly] = React.useState(false)
+
+  const mapIds = React.useMemo(
+    () => Object.keys(EXP_BY_POI_DB).sort((a, b) => Number(a) - Number(b)),
+    [],
+  )
+
+  const query = search.trim().toLowerCase()
+  const allRows = React.useMemo(() => mapIds.map(mapId => {
+    const personalStat = personalStats[mapId]
+    const mapExpData = getMapExp(mapId, personalStats, 30)
+    const presetExp = EXP_BY_POI_DB[mapId] || 0
+    const isPersonal = mapExpData.source === 'personal'
+    const hasPersonalData = mapExpData.count > 0 && personalStat && typeof personalStat.average === 'number'
+    const personalExp = hasPersonalData ? Math.floor(personalStat.average) : null
+    const samplesInsufficient = hasPersonalData && !isPersonal
+    return {
+      mapId,
+      mapName: formatMapName(mapId),
+      presetExp,
+      isPersonal,
+      hasPersonalData,
+      personalExp,
+      samplesInsufficient,
+      count: mapExpData.count,
+    }
+  }), [mapIds, personalStats])
+
+  const rows = React.useMemo(() => allRows.filter(row => {
+    if (personalOnly && !row.isPersonal) return false
+    if (query && !row.mapName.toLowerCase().includes(query) && !row.mapId.includes(query)) return false
+    return true
+  }), [allRows, personalOnly, query])
 
   return (
-    <div className="map-exp-table-container">
-      <table className="map-exp-table">
-        <thead>
-          <tr>
-            <th>{__('Map')}</th>
-            <th>{__('Preset Value')}</th>
-            <th>{__('Personal Value')}</th>
-            <th>{__('Sample Count')}</th>
-            <th>{__('Currently Used')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {mapIds.map(mapId => {
-            const personalStat = personalStats[mapId]
-            const mapExpData = getMapExp(mapId, personalStats, 30)
-            const presetExp = EXP_BY_POI_DB[mapId] || 0
-            const isPersonal = mapExpData.source === 'personal'
-            const hasPersonalData = mapExpData.count > 0 && personalStat && typeof personalStat.average === 'number'
-            const personalExp = hasPersonalData ? Math.floor(personalStat.average) : null
-            const samplesInsufficient = hasPersonalData && !isPersonal
+    <div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10 }}>
+        <strong style={{ fontSize: 13 }}>{__('Map Experience Overview')}</strong>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+          <Switch
+            checked={personalOnly}
+            onChange={e => setPersonalOnly(e.target.checked)}
+            label={__('Personal only')}
+            style={{ marginBottom: 0 }}
+          />
+          <InputGroup
+            size="small"
+            leftIcon="search"
+            placeholder={__('Search map')}
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            style={{ width: 150 }}
+          />
+        </div>
+      </div>
 
-            return (
-              <tr key={mapId}>
-                <td className="map-id">{formatMapName(mapId)}</td>
-                <td className="preset-exp">{presetExp}</td>
-                <td className={`personal-exp ${isPersonal ? 'active' : ''}`}>
-                  {hasPersonalData ? personalExp : __('No personal data')}
+      <div style={{ maxHeight: 360, overflowY: 'auto' }}>
+        <HTMLTable compact striped interactive style={{ width: '100%' }} className="lp-tabular">
+          <thead>
+            <tr>
+              <th>{__('Map')}</th>
+              <th style={{ textAlign: 'right' }}>{__('Preset Value')}</th>
+              <th style={{ textAlign: 'right' }}>{__('Personal Value')}</th>
+              <th style={{ textAlign: 'right' }}>{__('Sample Count')}</th>
+              <th style={{ textAlign: 'center' }}>{__('Currently Used')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={5} style={{ textAlign: 'center', padding: 16, color: 'var(--lp-text-subtle)' }}>
+                  {__('No results')}
                 </td>
-                <td className={`sample-count ${samplesInsufficient ? 'insufficient' : ''}`}>
-                  {mapExpData.count}
-                  {samplesInsufficient && <span className="insufficient-note"> ({__('Samples Insufficient')})</span>}
+              </tr>
+            ) : rows.map(row => (
+              <tr key={row.mapId}>
+                <td><strong>{row.mapName}</strong></td>
+                <td style={{ textAlign: 'right', color: 'var(--lp-text-muted)' }}>{row.presetExp}</td>
+                <td style={{ textAlign: 'right', color: row.isPersonal ? 'var(--lp-warning)' : 'var(--lp-text-subtle)', fontWeight: row.isPersonal ? 600 : 400 }}>
+                  {row.hasPersonalData ? row.personalExp : __('No personal data')}
                 </td>
-                <td className="current-source">
-                  {isPersonal ? (
-                    <span className="source-badge personal">{__('Personal')} ★</span>
+                <td style={{ textAlign: 'right', color: row.samplesInsufficient ? 'var(--lp-danger)' : 'var(--lp-text-muted)' }}>
+                  {row.count}
+                  {row.samplesInsufficient && (
+                    <span style={{ fontSize: 11 }}> ({__('Samples Insufficient')})</span>
+                  )}
+                </td>
+                <td style={{ textAlign: 'center' }}>
+                  {row.isPersonal ? (
+                    <Tag minimal intent={Intent.WARNING} icon={<Icon icon="star" size={11} />}>
+                      {__('Personal')}
+                    </Tag>
                   ) : (
-                    <span className="source-badge preset">{__('Preset')}</span>
+                    <Tag minimal>{__('Preset')}</Tag>
                   )}
                 </td>
               </tr>
-            )
-          })}
-        </tbody>
-      </table>
+            ))}
+          </tbody>
+        </HTMLTable>
+      </div>
     </div>
   )
 }
@@ -70,7 +142,7 @@ const formatTime = (ts) => {
   }
 }
 
-const SyncPanel = ({ meta: propsMeta, syncFnName, stats, extraInfo }) => {
+const SyncCard = ({ title, meta: propsMeta, syncFnName, stats }) => {
   const [syncing, setSyncing] = React.useState(false)
   const [meta, setMeta] = React.useState(propsMeta)
   const [result, setResult] = React.useState(null)
@@ -91,51 +163,72 @@ const SyncPanel = ({ meta: propsMeta, syncFnName, stats, extraInfo }) => {
       }
     } catch (e) {
       setResult({ success: false, error: e.message })
+    } finally {
+      setSyncing(false)
     }
-    setSyncing(false)
+  }
+
+  let statusTag = null
+  if (result && result.success && result.unchanged) {
+    statusTag = <Tag minimal intent={Intent.SUCCESS}>{__('Already up to date')}</Tag>
+  } else if (result && result.success) {
+    statusTag = <Tag minimal intent={Intent.SUCCESS}>{__('Sync completed')}</Tag>
+  } else if (result && !result.success) {
+    statusTag = <Tag minimal intent={Intent.DANGER}>{__('Sync failed')}</Tag>
   }
 
   return (
-    <div>
-      <p>{__('Last sync')}: {formatTime(meta ? meta.updated_at : null)}</p>
-      {stats.map(({ label, key }) => (
-        <p key={key}>{label}: {meta && meta[key] ? meta[key] : '-'}</p>
-      ))}
-      {extraInfo}
-      <div className="settings-actions">
-        <Button bsStyle="primary" onClick={handleSync} disabled={syncing}>
+    <SectionCard elevation={0} style={{ marginBottom: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        <strong style={{ fontSize: 13 }}>{title}</strong>
+        {statusTag}
+      </div>
+      <div className="lp-tabular" style={{ fontSize: 12, color: 'var(--lp-text-muted)', display: 'flex', flexDirection: 'column', gap: 3 }}>
+        <div>{__('Last sync')}: {formatTime(meta ? meta.updated_at : null)}</div>
+        <div>
+          {stats.map(({ label, key }, idx) => (
+            <span key={key}>
+              {idx > 0 ? ' · ' : ''}
+              {label}: {meta && meta[key] != null ? meta[key] : '-'}
+            </span>
+          ))}
+        </div>
+      </div>
+      {result && !result.success && result.error && (
+        <div style={{ fontSize: 12, color: 'var(--lp-danger)' }}>{result.error}</div>
+      )}
+      <div style={{ marginTop: 'auto', paddingTop: 2 }}>
+        <Button size="small" icon="refresh" loading={syncing} onClick={handleSync}>
           {syncing ? __('Syncing...') : __('Sync Now')}
         </Button>
       </div>
-      {result && result.success && result.unchanged && (
-        <p className="text-success" style={{ marginTop: 6 }}>{__('Already up to date')}</p>
-      )}
-      {result && result.success && !result.unchanged && (
-        <p className="text-success" style={{ marginTop: 6 }}>{__('Sync completed')}</p>
-      )}
-      {result && !result.success && (
-        <p className="text-danger" style={{ marginTop: 6 }}>{__('Sync failed')}: {result.error}</p>
-      )}
-    </div>
+    </SectionCard>
   )
 }
 
-// 计划设置组件
 class PlanSettings extends Component {
   constructor(props) {
     super(props)
-    
     const { settings } = props
-    
     this.state = {
-      defaultRank: settings.defaultRank || 0,
-      defaultIsFlagship: settings.defaultIsFlagship !== false,
-      defaultIsMVP: settings.defaultIsMVP || false,
+      defaultRank: settings.defaultRank,
+      defaultIsFlagship: settings.defaultIsFlagship,
+      defaultIsMVP: settings.defaultIsMVP,
+      showShipAvatar: settings.showShipAvatar,
+      savedNotice: false,
+    }
+    this.savedTimer = null
+  }
+
+  componentWillUnmount() {
+    if (this.savedTimer) {
+      clearTimeout(this.savedTimer)
+      this.savedTimer = null
     }
   }
 
   handleRankChange = (e) => {
-    this.setState({ defaultRank: parseInt(e.target.value) })
+    this.setState({ defaultRank: parseInt(e.target.value, 10) })
   }
 
   handleFlagshipChange = (e) => {
@@ -146,112 +239,110 @@ class PlanSettings extends Component {
     this.setState({ defaultIsMVP: e.target.checked })
   }
 
+  handleAvatarToggle = (e) => {
+    this.setState({ showShipAvatar: e.target.checked })
+  }
+
   handleSave = () => {
-    const { defaultRank, defaultIsFlagship, defaultIsMVP } = this.state
-    const { onSave } = this.props
-    
-    onSave({
+    const { defaultRank, defaultIsFlagship, defaultIsMVP, showShipAvatar } = this.state
+    this.props.onSave({
       defaultRank,
       defaultIsFlagship,
       defaultIsMVP,
+      showShipAvatar,
     })
+    if (this.savedTimer) {
+      clearTimeout(this.savedTimer)
+    }
+    this.setState({ savedNotice: true })
+    this.savedTimer = setTimeout(() => {
+      this.savedTimer = null
+      this.setState({ savedNotice: false })
+    }, 1500)
   }
 
   handleReset = () => {
-    this.setState({
-      defaultRank: 0,
-      defaultIsFlagship: true,
-      defaultIsMVP: false,
-    })
+    if (this.savedTimer) {
+      clearTimeout(this.savedTimer)
+      this.savedTimer = null
+    }
+    this.setState({ ...DEFAULT_SETTINGS, savedNotice: false })
   }
 
   render() {
-    const { defaultRank, defaultIsFlagship, defaultIsMVP } = this.state
+    const { defaultRank, defaultIsFlagship, defaultIsMVP, showShipAvatar, savedNotice } = this.state
     const { personalStats, equipSyncMeta, kaisouSyncMeta } = this.props
 
+    const totalMultiplier = (expPercent[defaultRank] || 1)
+      * (defaultIsFlagship ? 1.5 : 1)
+      * (defaultIsMVP ? 2.0 : 1)
+
     return (
-      <>
-      <Panel className="plan-settings">
-        <Panel.Heading>
-          <Panel.Title>{__('Default Battle Conditions')}</Panel.Title>
-        </Panel.Heading>
-        <Panel.Body>
-          <p className="help-block">
-            {__('These settings affect sortie calculations for all plans')}
-          </p>
-
-          {/* 战斗结果等级 */}
-          <FormGroup>
-            <ControlLabel>{__('Battle Result')}</ControlLabel>
-            <FormControl
-              componentClass="select"
-              value={defaultRank}
-              onChange={this.handleRankChange}
-            >
-              {expLevel.map((level, index) => (
-                <option key={index} value={index}>
-                  {level}
-                </option>
-              ))}
-            </FormControl>
-          </FormGroup>
-
-          {/* 旗舰位置 */}
-          <FormGroup>
-            <div className="checkbox">
-              <label>
-                <input
-                  type="checkbox"
-                  checked={defaultIsFlagship}
-                  onChange={this.handleFlagshipChange}
-                />
-                {__('Flagship Position')} (×1.5 EXP)
-              </label>
+      <div>
+        <SectionCard elevation={0}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 12 }}>
+            <div>
+              <strong style={{ fontSize: 13 }}>{__('Default Battle Conditions')}</strong>
+              <div style={{ fontSize: 12, color: 'var(--lp-text-subtle)', marginTop: 2 }}>
+                {__('These settings affect sortie calculations for all plans')}
+              </div>
             </div>
-          </FormGroup>
+            <Tag minimal intent={Intent.PRIMARY} className="lp-tabular">
+              {__('EXP Multiplier')} ×{totalMultiplier.toFixed(2)}
+            </Tag>
+          </div>
 
-          {/* MVP */}
-          <FormGroup>
-            <div className="checkbox">
-              <label>
-                <input
-                  type="checkbox"
-                  checked={defaultIsMVP}
-                  onChange={this.handleMVPChange}
-                />
-                {__('MVP')} (×2.0 EXP)
-              </label>
-            </div>
-          </FormGroup>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12, alignItems: 'end' }}>
+            <FormGroup label={__('Battle Result')} style={{ marginBottom: 0 }}>
+              <HTMLSelect
+                fill
+                value={defaultRank}
+                onChange={this.handleRankChange}
+                options={expLevel.map((level, index) => ({
+                  value: index,
+                  label: `${level} (×${(expPercent[index] || 1).toFixed(1)})`,
+                }))}
+              />
+            </FormGroup>
+            <Switch
+              checked={defaultIsFlagship}
+              onChange={this.handleFlagshipChange}
+              label={`${__('Flagship Position')} (×1.5)`}
+              style={{ marginBottom: 6 }}
+            />
+            <Switch
+              checked={defaultIsMVP}
+              onChange={this.handleMVPChange}
+              label={`${__('MVP')} (×2.0)`}
+              style={{ marginBottom: 6 }}
+            />
+          </div>
 
-          {/* 按钮 */}
-          <div className="settings-actions">
-            <Button onClick={this.handleReset}>
+          <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--lp-divider)' }}>
+            <Switch
+              checked={showShipAvatar}
+              onChange={this.handleAvatarToggle}
+              label={__('Show Ship Avatar Banner')}
+              style={{ marginBottom: 0 }}
+            />
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--lp-divider)' }}>
+            {savedNotice && (
+              <Tag minimal intent={Intent.SUCCESS} icon="tick">{__('Saved')}</Tag>
+            )}
+            <Button size="small" onClick={this.handleReset}>
               {__('Reset to Default')}
             </Button>
-            <Button bsStyle="primary" onClick={this.handleSave}>
+            <Button size="small" intent={Intent.PRIMARY} onClick={this.handleSave}>
               {__('Save Settings')}
             </Button>
           </div>
-        </Panel.Body>
-      </Panel>
+        </SectionCard>
 
-      {/* 海图经验纵览 - 独立卡片 */}
-      <Panel className="map-exp-overview-panel">
-        <Panel.Heading>
-          <Panel.Title>{__('Map Experience Overview')}</Panel.Title>
-        </Panel.Heading>
-        <Panel.Body>
-          <MapExperienceOverview personalStats={personalStats} />
-        </Panel.Body>
-      </Panel>
-      {/* 装备数据同步 */}
-      <Panel className="equip-sync-panel">
-        <Panel.Heading>
-          <Panel.Title>{__('Equipment-Ship Data Sync')}</Panel.Title>
-        </Panel.Heading>
-        <Panel.Body>
-          <SyncPanel
+        <SyncGrid>
+          <SyncCard
+            title={__('Equipment-Ship Data Sync')}
             meta={equipSyncMeta}
             syncFnName="manualEquipSync"
             stats={[
@@ -259,29 +350,24 @@ class PlanSettings extends Component {
               { label: __('Ship entries'), key: 'ship_entry_count' },
             ]}
           />
-        </Panel.Body>
-      </Panel>
-      {/* 改造消耗数据同步 */}
-      <Panel className="equip-sync-panel">
-        <Panel.Heading>
-          <Panel.Title>{__('Kaisou Materials Sync')}</Panel.Title>
-        </Panel.Heading>
-        <Panel.Body>
-          <SyncPanel
+          <SyncCard
+            title={__('Kaisou Materials Sync')}
             meta={kaisouSyncMeta}
             syncFnName="manualKaisouSync"
             stats={[
               { label: __('Ship remodel entries'), key: 'kaisou_count' },
             ]}
           />
-        </Panel.Body>
-      </Panel>
-      </>
+        </SyncGrid>
+
+        <SectionCard elevation={0}>
+          <MapExperienceOverview personalStats={personalStats} />
+        </SectionCard>
+      </div>
     )
   }
 }
 
-// Redux 连接
 const mapStateToProps = createSelector(
   [planSettingsSelector, personalStatsSelector, equipSyncMetaSelector, kaisouSyncMetaSelector],
   (settings, personalStats, equipSyncMeta, kaisouSyncMeta) => ({
