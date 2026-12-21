@@ -147,11 +147,119 @@ export const calcPlanDetail = (plan, ship, $ship, personalStats = {}, settings =
       completedAt: plan.completedAt || null,
       createdAt: plan.createdAt,
       updatedAt: plan.updatedAt,
+      shipNotFound: false,
     }
   } catch (error) {
     console.error('[LevelingPlan] calcPlanDetail: Error calculating plan detail', error, { plan, ship, $ship })
     return null
   }
+}
+
+/**
+ * 为找不到对应舰船或舰船不匹配的计划构建展示用详情对象
+ * @param {object} plan - 计划对象
+ * @param {object|null} $ship - 舰娘图鉴数据（可选）
+ * @param {string} reasonKey - 原因 i18n key
+ * @returns {object|null} 缺失舰船的计划详情
+ */
+export const createMissingShipPlanDetail = (plan, $ship = null, reasonKey = 'Ship not found in dock') => {
+  if (!plan) return null
+
+  const parsedStartLv = Number(plan.startLevel)
+  const startLv = (plan.startLevel !== undefined && plan.startLevel !== null && plan.startLevel !== '' && Number.isFinite(parsedStartLv))
+    ? parsedStartLv
+    : null
+  const targetLv = plan.targetLevel || 0
+  const targetTotalExp = expTable[targetLv] || 0
+  const shipName = ($ship && $ship.api_name)
+    || (plan.shipMasterId ? `#${plan.shipMasterId}` : `#${plan.shipId || ''}`)
+
+  const mapDetails = (plan.maps || []).map(mapId => ({
+    mapId,
+    mapName: formatMapName(mapId),
+    mapExp: 0,
+    mapExpSource: 'poi-db',
+    mapExpCount: 0,
+    expPerSortie: 0,
+    sortiesNeeded: 0,
+  }))
+
+  return {
+    id: plan.id,
+    shipId: plan.shipId,
+    shipMasterId: plan.shipMasterId,
+    shipName,
+    startLv,
+    currentLv: null,
+    currentExp: 0,
+    targetLv,
+    targetTotalExp,
+    requiredExp: 0,
+    progress: 0,
+    mapDetails,
+    completed: Boolean(plan.completed),
+    completedAt: plan.completedAt || null,
+    createdAt: plan.createdAt,
+    updatedAt: plan.updatedAt,
+    shipNotFound: true,
+    reasonKey,
+  }
+}
+
+/**
+ * 将舰娘图鉴 ID 规范化为改造链起点数字 ID
+ * @param {number|string} masterId - 舰娘图鉴 ID
+ * @param {object} shipUniqueMap - 舰娘 ID → 改造链起点映射（值可能为字符串）
+ * @returns {number|null} 规范化后的正整数 ID
+ */
+export const getCanonicalShipMasterId = (masterId, shipUniqueMap = {}) => {
+  const num = Number(masterId)
+  if (!Number.isInteger(num) || num <= 0) return null
+  if (shipUniqueMap && typeof shipUniqueMap === 'object') {
+    const mapped = shipUniqueMap[num] !== undefined ? shipUniqueMap[num] : shipUniqueMap[String(num)]
+    const mappedNum = Number(mapped)
+    if (Number.isInteger(mappedNum) && mappedNum > 0) {
+      return mappedNum
+    }
+  }
+  return num
+}
+
+/**
+ * 校验普通计划与船坞舰船实例是否一致（允许同账号正常改造）
+ * @param {object} plan - 普通计划对象
+ * @param {object|null} ship - 船坞舰船实例
+ * @param {object} shipUniqueMap - 改造链映射
+ * @param {object} $ships - 舰娘图鉴字典
+ * @returns {object} { matched: boolean, reasonKey: string|null }
+ */
+export const isPlanShipMatching = (plan, ship, shipUniqueMap = {}, $ships = {}) => {
+  if (!ship) {
+    return { matched: false, reasonKey: 'Ship not found in dock' }
+  }
+
+  const masterLoaded = Boolean($ships && typeof $ships === 'object' && Object.keys($ships).length > 0)
+  const hasUniqueMap = Boolean(shipUniqueMap && typeof shipUniqueMap === 'object' && Object.keys(shipUniqueMap).length > 0)
+  const planMasterNum = Number(plan && plan.shipMasterId)
+  const shipMasterNum = Number(ship.api_ship_id)
+
+  if (Number.isInteger(planMasterNum) && planMasterNum > 0) {
+    const matchesChain = (masterLoaded && hasUniqueMap)
+      ? getCanonicalShipMasterId(shipMasterNum, shipUniqueMap) === getCanonicalShipMasterId(planMasterNum, shipUniqueMap)
+      : shipMasterNum === planMasterNum
+    if (!matchesChain) {
+      return { matched: false, reasonKey: 'Ship does not match dock' }
+    }
+  }
+
+  if (masterLoaded) {
+    const currentMasterId = (Number.isInteger(shipMasterNum) && shipMasterNum > 0) ? shipMasterNum : planMasterNum
+    if (!$ships[currentMasterId] && !$ships[planMasterNum]) {
+      return { matched: false, reasonKey: 'Ship master data not found' }
+    }
+  }
+
+  return { matched: true, reasonKey: null }
 }
 
 /**
@@ -233,4 +341,86 @@ export const updatePlan = (plan, updates) => {
     ...updates,
     updatedAt: Date.now(),
   }
+}
+
+/**
+ * 查找找不到目标舰船的失效计划
+ * @param {object} plans - 计划字典
+ * @param {object} ourShips - 船坞舰娘字典
+ * @param {object} $ships - 舰娘图鉴字典
+ * @returns {object} { dockLoaded: boolean, orphanPlans: Array }
+ */
+export const findOrphanPlans = (plans, ourShips = {}, $ships = {}, shipUniqueMap = {}) => {
+  const dockLoaded = Boolean(ourShips && typeof ourShips === 'object' && Object.keys(ourShips).length > 0)
+  const masterLoaded = Boolean($ships && typeof $ships === 'object' && Object.keys($ships).length > 0)
+
+  if (!dockLoaded) {
+    return { dockLoaded: false, orphanPlans: [] }
+  }
+
+  if (!plans || typeof plans !== 'object') {
+    return { dockLoaded: true, orphanPlans: [] }
+  }
+
+  const sortedPlans = Object.values(plans)
+    .filter(plan => plan && typeof plan === 'object' && !Array.isArray(plan) && plan.id)
+    .sort((a, b) => {
+      const diff = (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)
+      if (diff !== 0) return diff
+      return String(a.id || '').localeCompare(String(b.id || ''))
+    })
+
+  const orphanPlans = []
+
+  sortedPlans.forEach(plan => {
+    const isFarming = plan.type === 'farming'
+    let reasonKey = null
+    let shipName = ($ships && plan.shipMasterId && $ships[plan.shipMasterId] && $ships[plan.shipMasterId].api_name) || ''
+
+    if (isFarming) {
+      if (masterLoaded) {
+        const targets = Array.isArray(plan.targets)
+          ? plan.targets
+          : [{ shipMasterId: plan.shipMasterId, targetLevel: plan.targetLevel }]
+        const hasInvalidTarget = targets.length === 0 || targets.some(t => {
+          if (!t || typeof t !== 'object') return true
+          const canonicalId = getCanonicalShipMasterId(t.shipMasterId, shipUniqueMap)
+          return !canonicalId || (!$ships[canonicalId] && !$ships[t.shipMasterId])
+        })
+        if (hasInvalidTarget) {
+          reasonKey = 'Ship master data not found'
+          if (Array.isArray(plan.targets) && plan.targets.length > 0) {
+            shipName = plan.targets
+              .map(t => {
+                if (!t || typeof t !== 'object') return '?'
+                const cid = getCanonicalShipMasterId(t.shipMasterId, shipUniqueMap) || t.shipMasterId
+                return ($ships[cid] && $ships[cid].api_name) || (cid ? `#${cid}` : '?')
+              })
+              .join(' + ')
+          }
+        }
+      }
+    } else {
+      const match = isPlanShipMatching(plan, ourShips[plan.shipId], shipUniqueMap, $ships)
+      if (!match.matched) {
+        reasonKey = match.reasonKey
+      }
+    }
+
+    if (reasonKey) {
+      orphanPlans.push({
+        id: plan.id,
+        type: isFarming ? 'farming' : 'normal',
+        shipId: plan.shipId !== undefined && plan.shipId !== null ? plan.shipId : null,
+        shipMasterId: plan.shipMasterId !== undefined && plan.shipMasterId !== null ? plan.shipMasterId : null,
+        shipName,
+        targetLevel: plan.targetLevel !== undefined && plan.targetLevel !== null ? plan.targetLevel : null,
+        completed: Boolean(plan.completed),
+        maps: Array.isArray(plan.maps) ? plan.maps : [],
+        reasonKey,
+      })
+    }
+  })
+
+  return { dockLoaded: true, orphanPlans }
 }

@@ -7,6 +7,22 @@ const KAISOU_ITEM_ID = {
   buildkit: 2,
 }
 
+export const BLUEPRINT_ITEM_ID = 58
+export const RARE_CONSUMABLE_IDS = [58, 65, 75, 77, 78, 94, 100, 899]
+const RARE_CONSUMABLE_ID_SET = new Set(RARE_CONSUMABLE_IDS)
+
+export const hasRareMaterialInCost = (cost) => {
+  if (!cost || !cost.consumable) return false
+  return Object.keys(cost.consumable).some(
+    id => RARE_CONSUMABLE_ID_SET.has(Number(id)) && Number(cost.consumable[id]) > 0
+  )
+}
+
+export const hasBlueprintInCost = (cost) => {
+  if (!cost || !cost.consumable) return false
+  return Number(cost.consumable[String(BLUEPRINT_ITEM_ID)] || 0) > 0
+}
+
 export const RESOURCE_INDEX = {
   fuel: 0,
   ammo: 1,
@@ -198,6 +214,12 @@ export const buildRemodelIndex = ($ships) => {
   return { parentMap, chains, uniqueIds }
 }
 
+const getCycleStartIdx = (chain, $ships) => {
+  if (!Array.isArray(chain) || chain.length < 2) return -1
+  const lastNext = +($ships[chain[chain.length - 1]]?.api_aftershipid || 0)
+  return lastNext > 0 ? chain.indexOf(lastNext) : -1
+}
+
 export const getShipRemodelDetail = (shipMasterId, currentLv, targetLv, $ships, remoteMaterials = undefined) => {
   if (!shipMasterId || currentLv >= targetLv) {
     return { steps: [], totalCost: emptyCost() }
@@ -209,8 +231,7 @@ export const getShipRemodelDetail = (shipMasterId, currentLv, targetLv, $ships, 
   }
 
   // 检测链尾是否存在可逆/循环改造（如甲↔乙或三形态循环切换）
-  const lastNext = +($ships[chain[chain.length - 1]]?.api_aftershipid || 0)
-  const cycleStartIdx = lastNext > 0 ? chain.indexOf(lastNext) : -1
+  const cycleStartIdx = getCycleStartIdx(chain, $ships)
 
   const steps = []
   let totalCost = emptyCost()
@@ -246,6 +267,200 @@ export const getShipRemodelDetail = (shipMasterId, currentLv, targetLv, $ships, 
 
 export const getShipRemodelCost = (shipMasterId, fromLevel, toLevel, $ships, remoteMaterials = undefined) => {
   return getShipRemodelDetail(shipMasterId, fromLevel, toLevel, $ships, remoteMaterials).totalCost
+}
+
+export const getShipFullRemodelTree = (
+  shipMasterId,
+  currentLv,
+  $ships,
+  remodelContext = null,
+  remoteMaterials = undefined
+) => {
+  const startId = +shipMasterId
+  const lv = Number(currentLv || 0)
+
+  if (!startId || !$ships || !$ships[startId]) {
+    return {
+      status: 'maxed',
+      rootId: startId || 0,
+      currentIdx: -1,
+      cycleStartIdx: -1,
+      isInCycle: false,
+      nodes: [],
+      nextStep: null,
+      remainingSteps: [],
+      cycleSteps: [],
+      remainingTotalCost: emptyCost(),
+      readyStepsCount: 0,
+      hasAnyRareMaterial: false,
+      hasAnyBlueprint: false,
+    }
+  }
+
+  let chains = remodelContext && remodelContext.chains
+  let uniqueMap = remodelContext && remodelContext.uniqueMap
+
+  if (!chains || !uniqueMap) {
+    const index = buildRemodelIndex($ships)
+    chains = index.chains
+    uniqueMap = {}
+    index.uniqueIds.forEach(uid => {
+      const ch = chains[uid] || []
+      ch.forEach(memberId => {
+        uniqueMap[memberId] = uid
+      })
+    })
+  }
+
+  const rootId = uniqueMap[startId] !== undefined ? +uniqueMap[startId] : startId
+  const rawFullChain = chains[rootId] || chains[String(rootId)] || getRemodelChainForShip(startId, $ships)
+  const fullChain = rawFullChain.includes(startId)
+    ? rawFullChain
+    : getRemodelChainForShip(startId, $ships)
+  const currentIdx = fullChain.indexOf(startId)
+
+  const cycleStartIdx = getCycleStartIdx(fullChain, $ships)
+  const isInCycle = cycleStartIdx !== -1 && currentIdx >= cycleStartIdx
+
+  const immediateNextId = +($ships[startId]?.api_aftershipid || 0)
+
+  const parsedCostCache = {}
+  const getParsedCost = (shipId) => {
+    if (parsedCostCache[shipId] === undefined) {
+      const materials = getShipMaterials(shipId, remoteMaterials)
+      parsedCostCache[shipId] = materials ? parseShipMaterials(materials) : emptyCost()
+    }
+    return parsedCostCache[shipId]
+  }
+
+  const makeStep = (fromId, toId, level, isReversible) => {
+    const stepCost = getParsedCost(fromId)
+    const safeLevel = level > 0 && level < 200 ? level : 0
+    return {
+      fromId,
+      fromName: $ships[fromId]?.api_name || `Ship#${fromId}`,
+      toId,
+      toName: $ships[toId]?.api_name || `Ship#${toId}`,
+      level: safeLevel,
+      levelGap: Math.max(0, safeLevel - lv),
+      isReady: safeLevel > 0 ? lv >= safeLevel : true,
+      isReversible,
+      stepCost,
+      hasRareMaterial: hasRareMaterialInCost(stepCost),
+      hasBlueprint: hasBlueprintInCost(stepCost),
+    }
+  }
+
+  // Forward remaining steps from current ship
+  const forwardChain = chains[startId] || chains[String(startId)] || getRemodelChainForShip(startId, $ships)
+  const fwdCycleStart = getCycleStartIdx(forwardChain, $ships)
+
+  const remainingSteps = []
+  for (let k = 0; k < forwardChain.length - 1; k++) {
+    const fromId = forwardChain[k]
+    const toId = forwardChain[k + 1]
+    const level = +($ships[fromId]?.api_afterlv || 0)
+    if (level <= 0 || level >= 200) continue
+
+    const isPassedLevel = level <= lv
+    const isReversible = fwdCycleStart !== -1 && k >= fwdCycleStart
+    if (isPassedLevel && isReversible) continue
+
+    remainingSteps.push(makeStep(fromId, toId, level, isReversible))
+  }
+
+  // Cycle edges when chain ends in (or is entirely) a reversible cycle
+  const cycleSteps = []
+  if (cycleStartIdx !== -1) {
+    const cycleIds = fullChain.slice(cycleStartIdx)
+    for (let m = 0; m < cycleIds.length; m++) {
+      const fromId = cycleIds[m]
+      const toId = cycleIds[(m + 1) % cycleIds.length]
+      const level = +($ships[fromId]?.api_afterlv || 0)
+      if (level <= 0 || level >= 200) continue
+      cycleSteps.push(makeStep(fromId, toId, level, true))
+    }
+  }
+
+  const readyStepsCount = remainingSteps.filter(s => s.isReady).length
+
+  let status = 'maxed'
+  if (immediateNextId > 0) {
+    if (readyStepsCount > 0) {
+      status = 'ready'
+    } else if (remainingSteps.length > 0) {
+      status = 'upcoming'
+    } else if (isInCycle && cycleSteps.length > 0) {
+      status = 'convertible'
+    }
+  }
+
+  const nodes = fullChain.map((id, i) => {
+    const prevId = i > 0 ? fullChain[i - 1] : null
+    const remodelLvFromPrev = prevId !== null ? +($ships[prevId]?.api_afterlv || 0) : null
+    const stepCostFromPrev = prevId !== null ? getParsedCost(prevId) : null
+
+    let role = 'past'
+    if (i === currentIdx) {
+      role = 'current'
+    } else if (cycleStartIdx !== -1 && i >= cycleStartIdx) {
+      if (isInCycle && status === 'convertible') {
+        role = 'cycle'
+      } else if (remodelLvFromPrev > 0 && remodelLvFromPrev <= lv && !isInCycle) {
+        role = 'ready'
+      } else {
+        role = 'upcoming'
+      }
+    } else if (i < currentIdx) {
+      role = 'past'
+    } else if (remodelLvFromPrev > 0 && remodelLvFromPrev <= lv) {
+      role = 'ready'
+    } else {
+      role = 'upcoming'
+    }
+
+    return {
+      masterId: id,
+      name: $ships[id]?.api_name || `Ship#${id}`,
+      role,
+      remodelLvFromPrev: remodelLvFromPrev && remodelLvFromPrev > 0 && remodelLvFromPrev < 200
+        ? remodelLvFromPrev
+        : null,
+      stepCostFromPrev,
+      hasRareMaterial: stepCostFromPrev ? hasRareMaterialInCost(stepCostFromPrev) : false,
+      hasBlueprint: stepCostFromPrev ? hasBlueprintInCost(stepCostFromPrev) : false,
+    }
+  })
+
+  const nextStep = remainingSteps.find(s => s.fromId === startId)
+    || (isInCycle ? (cycleSteps.find(s => s.fromId === startId) || null) : null)
+    || remainingSteps[0]
+    || (status === 'convertible' ? (cycleSteps[0] || null) : null)
+
+  const remainingTotalCost = remainingSteps.reduce(
+    (acc, step) => addCost(acc, step.stepCost),
+    emptyCost()
+  )
+
+  const materialCheckSteps = remainingSteps.length > 0 ? remainingSteps : cycleSteps
+  const hasAnyRareMaterial = materialCheckSteps.some(s => s.hasRareMaterial)
+  const hasAnyBlueprint = materialCheckSteps.some(s => s.hasBlueprint)
+
+  return {
+    status,
+    rootId,
+    currentIdx,
+    cycleStartIdx,
+    isInCycle,
+    nodes,
+    nextStep,
+    remainingSteps,
+    cycleSteps,
+    remainingTotalCost,
+    readyStepsCount,
+    hasAnyRareMaterial,
+    hasAnyBlueprint,
+  }
 }
 
 export const calcShortage = (required, available) => {

@@ -53,7 +53,7 @@ export const PlanCard = styled(Card)`
     padding: 0;
     margin-bottom: 10px;
     overflow: hidden;
-    border-left: 3px solid ${props => (props.$completed ? 'var(--lp-success)' : 'var(--lp-primary)')};
+    border-left: 3px solid ${props => (props.$missing ? 'var(--lp-warning)' : (props.$completed ? 'var(--lp-success)' : 'var(--lp-primary)'))};
     opacity: ${props => (props.$completed ? 0.78 : 1)};
   }
 `
@@ -209,4 +209,176 @@ export const ResourceTile = styled.div`
   font-variant-numeric: tabular-nums;
   background: ${props => (props.$short ? 'var(--lp-danger-soft)' : 'var(--lp-surface-subtle)')};
   border: 1px solid ${props => (props.$short ? 'var(--lp-danger-border)' : 'var(--lp-border)')};
+`
+
+export const FilterBar = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+`
+
+export const FilterRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+`
+
+export const FilterCardButton = styled.button`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: ${props => (props.$compact ? '2px 8px' : '4px 10px')};
+  min-height: ${props => (props.$compact ? '24px' : '28px')};
+  border-radius: 3px;
+  font-size: 12px;
+  line-height: 1.3;
+  cursor: pointer;
+  user-select: none;
+  border: 1px solid ${props => (props.$checked ? 'var(--lp-primary)' : 'var(--lp-border)')};
+  background: ${props => (props.$checked ? 'var(--lp-primary)' : 'var(--lp-surface-subtle)')};
+  color: ${props => (props.$checked ? '#fff' : 'inherit')};
+  transition: background 0.12s ease, border-color 0.12s ease;
+
+  &:hover {
+    border-color: var(--lp-primary);
+    background: ${props => (props.$checked ? 'var(--lp-primary)' : 'var(--lp-primary-soft)')};
+  }
+`
+
+export const FilterPopoverBody = styled.div`
+  padding: 12px 14px;
+  width: 520px;
+  max-width: 88vw;
+  max-height: 75vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+`
+
+export const FilterSectionTitle = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lp-text-muted);
+  margin-bottom: 6px;
+`
+
+export const FilterCardGrid = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+`
+
+export const DockShipGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+`
+
+const dockCardAccent = (status) => {
+  if (status === 'ready') return 'var(--lp-success)'
+  if (status === 'convertible') return 'var(--lp-warning)'
+  return 'var(--lp-primary)'
+}
+
+export const DockShipCard = styled(Card)`
+  && {
+    padding: 8px 10px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    cursor: pointer;
+    border-left: 3px solid ${props => dockCardAccent(props.$status)};
+    transition: background 0.12s ease, border-color 0.12s ease;
+    min-width: 0;
+
+    &:hover {
+      background: var(--lp-primary-soft);
+    }
+  }
+`
+
+export const RemodelChainRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 4px;
+  padding: 8px 10px;
+  border-radius: 3px;
+  background: var(--lp-surface-subtle);
+  border: 1px solid var(--lp-border);
+`
+
+const chainNodeStyle = (role) => {
+  switch (role) {
+    case 'current':
+      return `
+        border-color: var(--lp-primary);
+        background: var(--lp-primary-soft);
+        font-weight: 600;
+      `
+    case 'ready':
+      return `
+        border-color: var(--lp-success-border);
+        background: var(--lp-success-soft);
+      `
+    case 'cycle':
+      return `
+        border-color: var(--lp-warning-border);
+        background: var(--lp-warning-soft);
+      `
+    case 'past':
+      return `
+        border-color: var(--lp-divider);
+        opacity: 0.65;
+      `
+    default:
+      return `
+        border-color: var(--lp-border);
+      `
+  }
+}
+
+export const ChainNodeBox = styled.div`
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 5px 9px;
+  border-radius: 3px;
+  border: 1px solid var(--lp-border);
+  font-size: 12px;
+  line-height: 1.3;
+  cursor: ${props => (props.$clickable ? 'pointer' : 'default')};
+  outline: ${props => (props.$highlighted ? '2px solid var(--lp-primary)' : 'none')};
+  ${props => chainNodeStyle(props.$role)}
+`
+
+export const ChainEdge = styled.div`
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 3px;
+  font-size: 11px;
+  color: ${props => (props.$ready ? 'var(--lp-success)' : 'var(--lp-text-subtle)')};
+  font-variant-numeric: tabular-nums;
+`
+
+export const StepDetailRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 10px;
+  border-radius: 3px;
+  border: 1px solid ${props => (props.$highlighted ? 'var(--lp-primary)' : 'var(--lp-divider)')};
+  background: ${props => (props.$highlighted ? 'var(--lp-primary-soft)' : 'transparent')};
+  margin-bottom: 6px;
 `

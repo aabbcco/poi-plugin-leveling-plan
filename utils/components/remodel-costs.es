@@ -2,53 +2,13 @@ import React, { Component } from 'react'
 import { Tag, Tooltip, NonIdealState, Intent } from '@blueprintjs/core'
 import { connect } from 'react-redux'
 import _ from 'lodash'
-import { MaterialIcon } from 'views/components/etc/icon'
-import { UseitemIcon } from './useitem-icon'
 import { activePlanDetailsSelector, remodelCostsSummarySelector } from '../../utils/selectors'
-import { calcAllShortages } from '../../utils/kaisou-cost'
-import { RemodelCostDisplay, MATERIAL_ICON_ID } from './plan-item'
-import { SectionCard, ResourceGrid, ResourceTile } from './ui-styles'
+import { RemodelCostDisplay, buildCostSummaryItems, CostSummaryGrid } from './plan-item'
+import { SectionCard } from './ui-styles'
 
 const { __ } = window.i18n['poi-plugin-leveling-plan']
 const EMPTY_ARRAY = []
 const EMPTY_OBJECT = {}
-
-const buildSummaryItems = (totalCost, resources, useitems) => {
-  const shortages = calcAllShortages(totalCost, resources, useitems || {}, {})
-  const items = []
-
-  if (totalCost.ammo > 0) {
-    items.push({
-      key: 'ammo',
-      icon: <MaterialIcon materialId={2} className="material-icon-sm" />,
-      count: totalCost.ammo,
-      gap: shortages.ammo?.gap || 0,
-    })
-  }
-  if (totalCost.steel > 0) {
-    items.push({
-      key: 'steel',
-      icon: <MaterialIcon materialId={3} className="material-icon-sm" />,
-      count: totalCost.steel,
-      gap: shortages.steel?.gap || 0,
-    })
-  }
-
-  Object.entries(totalCost.consumable || {}).forEach(([itemId, count]) => {
-    const numId = Number(itemId)
-    const isMaterial = numId >= 1 && numId <= 4
-    items.push({
-      key: `c-${itemId}`,
-      icon: isMaterial
-        ? <MaterialIcon materialId={MATERIAL_ICON_ID[numId]} className="material-icon-sm" />
-        : <UseitemIcon useitemId={numId} className="useitem-icon-sm" />,
-      count,
-      gap: _.get(shortages, ['consumable', itemId, 'gap'], 0),
-    })
-  })
-
-  return items
-}
 
 class RemodelCosts extends Component {
   render() {
@@ -63,7 +23,7 @@ class RemodelCosts extends Component {
       )
     }
 
-    const summaryItems = hasAnyCost ? buildSummaryItems(totalCost, resources, useitems) : []
+    const summaryItems = hasAnyCost ? buildCostSummaryItems(totalCost, resources, useitems) : []
     const shortCount = summaryItems.filter(item => item.gap > 0).length
 
     return (
@@ -78,21 +38,7 @@ class RemodelCosts extends Component {
             )}
           </div>
           {hasAnyCost ? (
-            <ResourceGrid>
-              {summaryItems.map(item => (
-                <ResourceTile key={item.key} $short={item.gap > 0}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    {item.icon}
-                    <strong style={{ fontSize: 13 }}>{item.count.toLocaleString()}</strong>
-                  </span>
-                  {item.gap > 0 && (
-                    <Tag minimal intent={Intent.DANGER}>
-                      -{item.gap.toLocaleString()}
-                    </Tag>
-                  )}
-                </ResourceTile>
-              ))}
-            </ResourceGrid>
+            <CostSummaryGrid items={summaryItems} />
           ) : (
             <span style={{ color: 'var(--lp-text-subtle)', fontSize: 12 }}>
               {__('No remodel required')}
@@ -138,7 +84,7 @@ class RemodelCosts extends Component {
 }
 
 const mapStateToProps = (state) => {
-  const activePlans = activePlanDetailsSelector(state)
+  const activePlans = activePlanDetailsSelector(state).filter(plan => !plan.shipNotFound)
   const { planCosts, totalCost, hasAnyCost } = remodelCostsSummarySelector(state)
   return {
     hasActivePlans: activePlans.length > 0,

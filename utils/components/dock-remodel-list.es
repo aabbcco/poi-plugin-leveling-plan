@@ -1,0 +1,669 @@
+import React, { Component } from 'react'
+import PropTypes from 'prop-types'
+import { connect } from 'react-redux'
+import {
+  Button,
+  ButtonGroup,
+  Checkbox,
+  Collapse,
+  HTMLSelect,
+  Icon,
+  InputGroup,
+  NonIdealState,
+  Tag,
+  Intent,
+} from '@blueprintjs/core'
+import Fuse from 'fuse.js'
+import _ from 'lodash'
+import {
+  dockRemodelableShipsSelector,
+  $shipTypesSelector,
+  dockRemodelPrefsSelector,
+  planSettingsSelector,
+} from '../../utils/selectors'
+import {
+  updateDockRemodelPrefs,
+  DEFAULT_DOCK_REMODEL_PREFS,
+} from '../../utils/config-helper'
+import { addCost, emptyCost } from '../../utils/kaisou-cost'
+import { ShipAvatarBanner } from './ship-avatar-banner'
+import {
+  DockRemodelSuperTypeBar,
+  DockRemodelFilterPopover,
+} from './dock-remodel-filter'
+import RemodelDetailDialog from './remodel-detail-dialog'
+import {
+  hasRemodelCost,
+  buildCostSummaryItems,
+  CostSummaryGrid,
+  RemodelStatusTag,
+  FLEET_LABEL_KEYS,
+} from './plan-item'
+import {
+  SectionCard,
+  FilterBar,
+  FilterRow,
+  DockShipGrid,
+  DockShipCard,
+} from './ui-styles'
+
+const { __ } = window.i18n['poi-plugin-leveling-plan']
+const EMPTY_ARRAY = []
+const EMPTY_OBJECT = {}
+const PAGE_SIZE = 50
+
+const STATUS_RANK = {
+  ready: 0,
+  upcoming: 1,
+  convertible: 2,
+}
+
+const getSortComparator = (sortBy) => {
+  switch (sortBy) {
+    case 'levelGap':
+      return (a, b) => (
+        (a.nextStep ? a.nextStep.levelGap : 999) - (b.nextStep ? b.nextStep.levelGap : 999)
+        || b.currentLv - a.currentLv
+        || a.shipId - b.shipId
+      )
+    case 'levelDesc':
+      return (a, b) => b.currentLv - a.currentLv || a.shipId - b.shipId
+    case 'rareFirst':
+      return (a, b) => (
+        Number(b.hasAnyRareMaterial) - Number(a.hasAnyRareMaterial)
+        || Number(b.hasAnyBlueprint) - Number(a.hasAnyBlueprint)
+        || STATUS_RANK[a.status] - STATUS_RANK[b.status]
+        || b.currentLv - a.currentLv
+      )
+    case 'status':
+    default:
+      return (a, b) => (
+        STATUS_RANK[a.status] - STATUS_RANK[b.status]
+        || (a.nextStep ? a.nextStep.levelGap : 999) - (b.nextStep ? b.nextStep.levelGap : 999)
+        || b.currentLv - a.currentLv
+        || a.shipId - b.shipId
+      )
+  }
+}
+
+class DockRemodelList extends Component {
+  static propTypes = {
+    ships: PropTypes.array,
+    $shipTypes: PropTypes.object,
+    prefs: PropTypes.object,
+    resources: PropTypes.array,
+    useitems: PropTypes.object,
+    showShipAvatar: PropTypes.bool,
+    onQuickAddPlan: PropTypes.func,
+  }
+
+  constructor(props) {
+    super(props)
+    this.state = {
+      statusFilter: 'all',
+      selectedStypes: null, // null = all
+      fleetFilter: 'all',
+      planFilter: 'all',
+      materialFilter: 'all',
+      query: '',
+      selectedShipIds: {},
+      summaryOpen: false,
+      visibleLimit: PAGE_SIZE,
+      detailShipId: null,
+    }
+    this.fuseShips = props.ships || []
+    this.fuse = new Fuse(this.fuseShips, {
+      keys: ['shipName', 'shipYomi', 'searchableNames'],
+      threshold: 0.3,
+      ignoreLocation: true,
+    })
+    this.filterCache = null
+  }
+
+  componentDidUpdate(prevProps) {
+    if (this.props.ships !== prevProps.ships) {
+      this.syncFuseCollection(this.props.ships || [])
+    }
+  }
+
+  syncFuseCollection = (ships) => {
+    if (this.fuseShips !== ships) {
+      this.fuseShips = ships
+      this.fuse.setCollection(ships)
+    }
+  }
+
+  getPrefs = () => this.props.prefs || DEFAULT_DOCK_REMODEL_PREFS
+
+  updateFilterState = (patch) => {
+    this.setState({
+      ...patch,
+      visibleLimit: PAGE_SIZE,
+    })
+  }
+
+  handleLockedPrefChange = (next) => {
+    updateDockRemodelPrefs({ locked: next })
+    this.setState({ visibleLimit: PAGE_SIZE })
+  }
+
+  handleShowConvertiblePrefChange = (next) => {
+    updateDockRemodelPrefs({ showConvertible: next })
+    this.setState({ visibleLimit: PAGE_SIZE })
+  }
+
+  handleResetAllFilters = () => {
+    this.setState({
+      statusFilter: 'all',
+      selectedStypes: null,
+      fleetFilter: 'all',
+      planFilter: 'all',
+      materialFilter: 'all',
+      query: '',
+      visibleLimit: PAGE_SIZE,
+    })
+    updateDockRemodelPrefs({
+      showConvertible: false,
+      locked: [true, true],
+    })
+  }
+
+  handleToggleSelectShip = (shipId) => (e) => {
+    e.stopPropagation()
+    this.setState(prev => {
+      const next = { ...prev.selectedShipIds }
+      if (next[shipId]) {
+        delete next[shipId]
+      } else {
+        next[shipId] = true
+      }
+      return { selectedShipIds: next }
+    })
+  }
+
+  handleClearSelectedShips = () => {
+    this.setState({ selectedShipIds: {} })
+  }
+
+  handleOpenDetail = (shipId) => {
+    this.setState({ detailShipId: shipId })
+  }
+
+  handleCloseDetail = () => {
+    this.setState({ detailShipId: null })
+  }
+
+  handleLoadMore = () => {
+    this.setState(prev => ({ visibleLimit: prev.visibleLimit + PAGE_SIZE }))
+  }
+
+  computeFilteredShips() {
+    const { ships = [] } = this.props
+    const prefs = this.getPrefs()
+    const {
+      statusFilter,
+      selectedStypes,
+      fleetFilter,
+      planFilter,
+      materialFilter,
+      query,
+    } = this.state
+
+    const cacheKey = [
+      ships,
+      prefs.showConvertible,
+      prefs.locked[0],
+      prefs.locked[1],
+      prefs.sortBy,
+      statusFilter,
+      selectedStypes,
+      fleetFilter,
+      planFilter,
+      materialFilter,
+      query,
+    ]
+    if (
+      this.filterCache
+      && this.filterCache.key.every((val, i) => val === cacheKey[i])
+    ) {
+      return this.filterCache.value
+    }
+
+    this.syncFuseCollection(ships)
+
+    const trimmedQuery = query.trim()
+    let rankMap = null
+    if (trimmedQuery) {
+      rankMap = new Map()
+      this.fuse.search(trimmedQuery).forEach((result, idx) => {
+        rankMap.set(result.item.shipId, idx)
+      })
+    }
+
+    const convertibleCount = ships.filter(s => s.status === 'convertible').length
+
+    const baseFiltered = ships.filter(ship => {
+      if (!prefs.showConvertible && ship.status === 'convertible') return false
+      if (selectedStypes !== null && !selectedStypes.includes(ship.stype)) return false
+
+      const [lockedYes, lockedNo] = prefs.locked
+      if (ship.isLocked && !lockedYes) return false
+      if (!ship.isLocked && !lockedNo) return false
+
+      if (fleetFilter === 'none') {
+        if (ship.fleetIndex >= 0) return false
+      } else if (fleetFilter !== 'all') {
+        if (ship.fleetIndex !== Number(fleetFilter)) return false
+      }
+
+      if (planFilter === 'inPlan' && !ship.activePlanId) return false
+      if (planFilter === 'notInPlan' && ship.activePlanId) return false
+
+      if (materialFilter === 'basic' && ship.hasAnyRareMaterial) return false
+      if (materialFilter === 'blueprint' && !ship.hasAnyBlueprint) return false
+      if (materialFilter === 'rare' && !ship.hasAnyRareMaterial) return false
+
+      if (rankMap && !rankMap.has(ship.shipId)) return false
+      return true
+    })
+
+    const readyCount = baseFiltered.filter(s => s.status === 'ready').length
+    const upcomingCount = baseFiltered.filter(s => s.status === 'upcoming').length
+
+    const statusFiltered = statusFilter === 'all'
+      ? baseFiltered
+      : baseFiltered.filter(s => s.status === statusFilter)
+
+    const comparator = getSortComparator(prefs.sortBy)
+    const sorted = statusFiltered.slice().sort((a, b) => {
+      if (rankMap) {
+        const diff = rankMap.get(a.shipId) - rankMap.get(b.shipId)
+        if (diff !== 0) return diff
+      }
+      return comparator(a, b)
+    })
+
+    const value = {
+      convertibleCount,
+      allCount: baseFiltered.length,
+      readyCount,
+      upcomingCount,
+      filtered: sorted,
+    }
+    this.filterCache = { key: cacheKey, value }
+    return value
+  }
+
+  getActiveAdvancedFilterCount() {
+    const prefs = this.getPrefs()
+    const {
+      selectedStypes,
+      fleetFilter,
+      planFilter,
+      materialFilter,
+    } = this.state
+
+    let count = 0
+    if (selectedStypes !== null) count += 1
+    if (fleetFilter !== 'all') count += 1
+    if (planFilter !== 'all') count += 1
+    if (materialFilter !== 'all') count += 1
+    if (!prefs.locked[0] || !prefs.locked[1]) count += 1
+    if (prefs.showConvertible) count += 1
+    return count
+  }
+
+  computeBudgetSummary(filteredShips) {
+    const { ships = [], resources, useitems } = this.props
+    const prefs = this.getPrefs()
+    const { selectedShipIds } = this.state
+
+    const validShipIds = new Set(ships.map(s => s.shipId))
+    const totalSelectedCount = Object.keys(selectedShipIds)
+      .filter(id => validShipIds.has(Number(id)))
+      .length
+    const selectedList = filteredShips.filter(s => selectedShipIds[s.shipId])
+    const targetShips = prefs.summaryScope === 'selected' ? selectedList : filteredShips
+
+    let totalCost = emptyCost()
+    targetShips.forEach(ship => {
+      if (prefs.summaryScope === 'all') {
+        const cost = ship.remainingSteps.length > 0
+          ? ship.remainingTotalCost
+          : (ship.nextStep ? ship.nextStep.stepCost : emptyCost())
+        totalCost = addCost(totalCost, cost)
+      } else if (ship.nextStep) {
+        totalCost = addCost(totalCost, ship.nextStep.stepCost)
+      }
+    })
+
+    const hasAnyCost = Boolean(hasRemodelCost(totalCost))
+    const items = hasAnyCost ? buildCostSummaryItems(totalCost, resources, useitems) : []
+    const shortCount = items.filter(item => item.gap > 0).length
+
+    return {
+      targetCount: targetShips.length,
+      selectedCount: selectedList.length,
+      totalSelectedCount,
+      hasAnyCost,
+      items,
+      shortCount,
+    }
+  }
+
+  render() {
+    const {
+      ships = [],
+      $shipTypes = EMPTY_OBJECT,
+      resources = EMPTY_ARRAY,
+      useitems = EMPTY_OBJECT,
+      showShipAvatar = true,
+      onQuickAddPlan,
+    } = this.props
+    const prefs = this.getPrefs()
+    const {
+      statusFilter,
+      selectedStypes,
+      fleetFilter,
+      planFilter,
+      materialFilter,
+      query,
+      selectedShipIds,
+      summaryOpen,
+      visibleLimit,
+      detailShipId,
+    } = this.state
+
+    if (ships.length === 0) {
+      return (
+        <NonIdealState
+          icon="wrench"
+          title={__('No remodelable ships in dock')}
+        />
+      )
+    }
+
+    const {
+      convertibleCount,
+      allCount,
+      readyCount,
+      upcomingCount,
+      filtered,
+    } = this.computeFilteredShips()
+
+    const visibleShips = filtered.slice(0, visibleLimit)
+    const hasMore = filtered.length > visibleLimit
+    const activeAdvancedFilterCount = this.getActiveAdvancedFilterCount()
+    const budget = this.computeBudgetSummary(filtered)
+    const detailShip = detailShipId !== null
+      ? (ships.find(s => s.shipId === detailShipId) || null)
+      : null
+
+    return (
+      <div>
+        <FilterBar>
+          <FilterRow style={{ justifyContent: 'space-between' }}>
+            <ButtonGroup>
+              <Button
+                size="small"
+                active={statusFilter === 'all'}
+                onClick={() => this.updateFilterState({ statusFilter: 'all' })}
+              >
+                {__('All')} ({allCount})
+              </Button>
+              <Button
+                size="small"
+                active={statusFilter === 'ready'}
+                intent={statusFilter === 'ready' ? Intent.SUCCESS : Intent.NONE}
+                onClick={() => this.updateFilterState({ statusFilter: 'ready' })}
+              >
+                {__('Ready')} ({readyCount})
+              </Button>
+              <Button
+                size="small"
+                active={statusFilter === 'upcoming'}
+                intent={statusFilter === 'upcoming' ? Intent.PRIMARY : Intent.NONE}
+                onClick={() => this.updateFilterState({ statusFilter: 'upcoming' })}
+              >
+                {__('Upcoming')} ({upcomingCount})
+              </Button>
+            </ButtonGroup>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '1 1 200px', justifyContent: 'flex-end', minWidth: 0 }}>
+              <InputGroup
+                size="small"
+                leftIcon="search"
+                value={query}
+                placeholder={__('Search ship name or remodel...')}
+                onChange={e => this.updateFilterState({ query: e.target.value })}
+                style={{ maxWidth: 220, flex: '1 1 140px' }}
+                rightElement={query ? (
+                  <Button
+                    variant="minimal"
+                    size="small"
+                    icon="cross"
+                    aria-label={__('Reset Filters')}
+                    onClick={() => this.updateFilterState({ query: '' })}
+                  />
+                ) : undefined}
+              />
+              <DockRemodelFilterPopover
+                $shipTypes={$shipTypes}
+                selectedStypes={selectedStypes}
+                fleetFilter={fleetFilter}
+                planFilter={planFilter}
+                materialFilter={materialFilter}
+                lockedFilter={prefs.locked}
+                showConvertible={prefs.showConvertible}
+                convertibleCount={convertibleCount}
+                activeAdvancedFilterCount={activeAdvancedFilterCount}
+                onStypesChange={next => this.updateFilterState({ selectedStypes: next })}
+                onFleetFilterChange={next => this.updateFilterState({ fleetFilter: next })}
+                onPlanFilterChange={next => this.updateFilterState({ planFilter: next })}
+                onMaterialFilterChange={next => this.updateFilterState({ materialFilter: next })}
+                onLockedFilterChange={this.handleLockedPrefChange}
+                onShowConvertibleChange={this.handleShowConvertiblePrefChange}
+                onResetAll={this.handleResetAllFilters}
+              />
+            </div>
+          </FilterRow>
+
+          <FilterRow style={{ justifyContent: 'space-between' }}>
+            <DockRemodelSuperTypeBar
+              $shipTypes={$shipTypes}
+              selectedStypes={selectedStypes}
+              onStypesChange={next => this.updateFilterState({ selectedStypes: next })}
+            />
+
+            <HTMLSelect
+              minimal
+              value={prefs.sortBy}
+              onChange={e => updateDockRemodelPrefs({ sortBy: e.target.value })}
+              style={{ fontSize: 12 }}
+            >
+              <option value="status">{__('Sort: Ready First')}</option>
+              <option value="levelGap">{__('Sort: Level Gap')}</option>
+              <option value="levelDesc">{__('Sort: Level Desc')}</option>
+              <option value="rareFirst">{__('Sort: Rare Materials')}</option>
+            </HTMLSelect>
+          </FilterRow>
+        </FilterBar>
+
+        <SectionCard elevation={0} style={{ padding: '8px 12px', marginBottom: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <Button
+              variant="minimal"
+              size="small"
+              icon={summaryOpen ? 'chevron-down' : 'chevron-right'}
+              onClick={() => this.setState(prev => ({ summaryOpen: !prev.summaryOpen }))}
+            >
+              <strong>{__('Cost Summary')}</strong>
+              <span className="lp-tabular" style={{ marginLeft: 6, color: 'var(--lp-text-muted)', fontSize: 12 }}>
+                ({budget.targetCount} {__('ships')})
+              </span>
+            </Button>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              {budget.shortCount > 0 && (
+                <Tag minimal intent={Intent.DANGER} className="lp-tabular">
+                  {__('Shortage')}: {budget.shortCount}
+                </Tag>
+              )}
+              {budget.totalSelectedCount > 0 && (
+                <Button
+                  size="small"
+                  variant="minimal"
+                  onClick={this.handleClearSelectedShips}
+                >
+                  {__('Clear Selection')} ({budget.totalSelectedCount})
+                </Button>
+              )}
+              <HTMLSelect
+                minimal
+                value={prefs.summaryScope}
+                onChange={e => updateDockRemodelPrefs({ summaryScope: e.target.value })}
+                style={{ fontSize: 12 }}
+              >
+                <option value="next">{__('Next Remodel')}</option>
+                <option value="all">{__('All Remaining')}</option>
+                <option value="selected">{__('Selected Only')}</option>
+              </HTMLSelect>
+            </div>
+          </div>
+
+          <Collapse isOpen={summaryOpen}>
+            <div style={{ marginTop: 10 }}>
+              {budget.hasAnyCost ? (
+                <CostSummaryGrid items={budget.items} />
+              ) : (
+                <span style={{ color: 'var(--lp-text-subtle)', fontSize: 12 }}>
+                  {prefs.summaryScope === 'selected' && budget.selectedCount === 0
+                    ? __('No ships selected')
+                    : __('No remodel required')}
+                </span>
+              )}
+            </div>
+          </Collapse>
+        </SectionCard>
+
+        {filtered.length === 0 ? (
+          <NonIdealState
+            icon="search"
+            title={__('No ships match current filters')}
+            action={(
+              <Button size="small" onClick={this.handleResetAllFilters}>
+                {__('Reset Filters')}
+              </Button>
+            )}
+          />
+        ) : (
+          <>
+            <DockShipGrid>
+              {visibleShips.map(ship => {
+                const fleetLabelKey = FLEET_LABEL_KEYS[ship.fleetIndex]
+                return (
+                  <DockShipCard
+                    key={ship.shipId}
+                    elevation={0}
+                    $status={ship.status}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => this.handleOpenDetail(ship.shipId)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        this.handleOpenDetail(ship.shipId)
+                      }
+                    }}
+                  >
+                    <div
+                      onClick={e => e.stopPropagation()}
+                      onKeyDown={e => e.stopPropagation()}
+                      style={{ flexShrink: 0 }}
+                    >
+                      <Checkbox
+                        checked={Boolean(selectedShipIds[ship.shipId])}
+                        aria-label={ship.shipName}
+                        onChange={this.handleToggleSelectShip(ship.shipId)}
+                        style={{ margin: '3px 0 0' }}
+                      />
+                    </div>
+                    <div style={{ minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                        <ShipAvatarBanner
+                          shipMasterId={ship.shipMasterId}
+                          enabled={showShipAvatar}
+                          variant="mini"
+                        />
+                        <span
+                          style={{
+                            fontWeight: 600,
+                            fontSize: 13,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                            flex: 1,
+                            minWidth: 0,
+                          }}
+                        >
+                          {ship.shipName}
+                        </span>
+                        <span className="lp-tabular" style={{ fontSize: 12, color: 'var(--lp-text-muted)', flexShrink: 0 }}>
+                          Lv.{ship.currentLv}
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 4 }}>
+                        {ship.stypeName && <Tag minimal>{ship.stypeName}</Tag>}
+                        <RemodelStatusTag ship={ship} showGap />
+                        {ship.isLocked && <Icon icon="lock" size={11} style={{ color: 'var(--lp-text-subtle)' }} />}
+                        {fleetLabelKey && (
+                          <Tag minimal className="lp-tabular">
+                            {__(fleetLabelKey)}
+                          </Tag>
+                        )}
+                        {ship.activePlanId && (
+                          <Tag minimal intent={Intent.PRIMARY}>
+                            {__('In Plan')}
+                          </Tag>
+                        )}
+                      </div>
+                    </div>
+                  </DockShipCard>
+                )
+              })}
+            </DockShipGrid>
+
+            {hasMore && (
+              <div style={{ display: 'flex', justifyContent: 'center', marginTop: 12 }}>
+                <Button size="small" onClick={this.handleLoadMore}>
+                  {__('Show More')} ({visibleShips.length} / {filtered.length})
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+
+        <RemodelDetailDialog
+          ship={detailShip}
+          onClose={this.handleCloseDetail}
+          onQuickAddPlan={onQuickAddPlan}
+          resources={resources}
+          useitems={useitems}
+          showShipAvatar={showShipAvatar}
+        />
+      </div>
+    )
+  }
+}
+
+const mapStateToProps = (state) => ({
+  ships: dockRemodelableShipsSelector(state),
+  $shipTypes: $shipTypesSelector(state),
+  prefs: dockRemodelPrefsSelector(state),
+  resources: _.get(state, 'info.resources', EMPTY_ARRAY),
+  useitems: _.get(state, 'info.useitems', EMPTY_OBJECT),
+  showShipAvatar: planSettingsSelector(state).showShipAvatar,
+})
+
+export default connect(mapStateToProps)(DockRemodelList)

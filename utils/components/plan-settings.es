@@ -1,5 +1,7 @@
 import React, { Component } from 'react'
 import {
+  Alert,
+  Collapse,
   FormGroup,
   HTMLSelect,
   Switch,
@@ -17,8 +19,10 @@ import {
   personalStatsSelector,
   equipSyncMetaSelector,
   kaisouSyncMetaSelector,
+  plansSelector,
+  orphanPlansSelector,
 } from '../../utils/selectors'
-import { DEFAULT_SETTINGS } from '../../utils/config-helper'
+import { DEFAULT_SETTINGS, deletePlans } from '../../utils/config-helper'
 import { expLevel, expPercent, EXP_BY_POI_DB } from '../../utils/constants'
 import { getMapExp } from '../../utils/exp-calculator'
 import { formatMapName } from '../../utils/plan-helpers'
@@ -206,6 +210,21 @@ const SyncCard = ({ title, meta: propsMeta, syncFnName, stats }) => {
   )
 }
 
+const EMPTY_ORPHAN_INFO = { dockLoaded: false, orphanPlans: [] }
+
+const translateOrphanReason = (key) => {
+  switch (key) {
+    case 'Ship not found in dock':
+      return __('Ship not found in dock')
+    case 'Ship does not match dock':
+      return __('Ship does not match dock')
+    case 'Ship master data not found':
+      return __('Ship master data not found')
+    default:
+      return key || ''
+  }
+}
+
 class PlanSettings extends Component {
   constructor(props) {
     super(props)
@@ -216,14 +235,23 @@ class PlanSettings extends Component {
       defaultIsMVP: settings.defaultIsMVP,
       showShipAvatar: settings.showShipAvatar,
       savedNotice: false,
+      showOrphanDetails: false,
+      showCleanupAlert: false,
+      pendingCleanupIds: [],
+      cleanedNotice: null,
     }
     this.savedTimer = null
+    this.cleanedTimer = null
   }
 
   componentWillUnmount() {
     if (this.savedTimer) {
       clearTimeout(this.savedTimer)
       this.savedTimer = null
+    }
+    if (this.cleanedTimer) {
+      clearTimeout(this.cleanedTimer)
+      this.cleanedTimer = null
     }
   }
 
@@ -269,9 +297,89 @@ class PlanSettings extends Component {
     this.setState({ ...DEFAULT_SETTINGS, savedNotice: false })
   }
 
+  handleToggleOrphanDetails = () => {
+    this.setState(prev => ({ showOrphanDetails: !prev.showOrphanDetails }))
+  }
+
+  handleRequestCleanup = () => {
+    const orphanInfo = this.props.orphanInfo || EMPTY_ORPHAN_INFO
+    const ids = (orphanInfo.orphanPlans || []).map(p => p.id)
+    if (!orphanInfo.dockLoaded || ids.length === 0) {
+      return
+    }
+    this.setState({ showCleanupAlert: true, pendingCleanupIds: ids })
+  }
+
+  handleCancelCleanup = () => {
+    this.setState({ showCleanupAlert: false, pendingCleanupIds: [] })
+  }
+
+  handleConfirmCleanup = () => {
+    const orphanInfo = this.props.orphanInfo || EMPTY_ORPHAN_INFO
+    const ids = this.state.pendingCleanupIds && this.state.pendingCleanupIds.length > 0
+      ? this.state.pendingCleanupIds
+      : (orphanInfo.orphanPlans || []).map(p => p.id)
+    this.setState({ showCleanupAlert: false, pendingCleanupIds: [] })
+    if (!orphanInfo.dockLoaded || ids.length === 0) return
+
+    try {
+      const removed = deletePlans(ids)
+      this.setState({ showOrphanDetails: false, cleanedNotice: removed > 0 ? removed : null })
+      if (this.cleanedTimer) {
+        clearTimeout(this.cleanedTimer)
+        this.cleanedTimer = null
+      }
+      if (removed > 0) {
+        this.cleanedTimer = setTimeout(() => {
+          this.cleanedTimer = null
+          this.setState({ cleanedNotice: null })
+        }, 2500)
+        if (typeof window.toast === 'function') {
+          window.toast(`${__('Missing-ship plans cleaned')}: ${removed}`, { type: 'success' })
+        }
+      }
+    } catch (error) {
+      console.error('[LevelingPlan] Error cleaning up orphan plans:', error)
+      if (typeof window.toast === 'function') {
+        window.toast(__('Failed to clean up plans. Please try again.'), { type: 'danger' })
+      }
+    }
+  }
+
+  getPlanSummaryCounts = () => {
+    const plans = this.props.plans || {}
+    let active = 0
+    let completed = 0
+    let farming = 0
+    Object.values(plans).forEach(plan => {
+      if (!plan) return
+      if (plan.type === 'farming') {
+        farming += 1
+      } else if (plan.completed) {
+        completed += 1
+      } else {
+        active += 1
+      }
+    })
+    return { active, completed, farming, total: active + completed + farming }
+  }
+
   render() {
-    const { defaultRank, defaultIsFlagship, defaultIsMVP, showShipAvatar, savedNotice } = this.state
+    const {
+      defaultRank,
+      defaultIsFlagship,
+      defaultIsMVP,
+      showShipAvatar,
+      savedNotice,
+      showOrphanDetails,
+      showCleanupAlert,
+      cleanedNotice,
+    } = this.state
     const { personalStats, equipSyncMeta, kaisouSyncMeta } = this.props
+    const orphanInfo = this.props.orphanInfo || EMPTY_ORPHAN_INFO
+    const orphanPlans = orphanInfo.orphanPlans || []
+    const planCounts = this.getPlanSummaryCounts()
+    const canCleanup = orphanInfo.dockLoaded && orphanPlans.length > 0
 
     const totalMultiplier = (expPercent[defaultRank] || 1)
       * (defaultIsFlagship ? 1.5 : 1)
@@ -340,6 +448,151 @@ class PlanSettings extends Component {
           </div>
         </SectionCard>
 
+        <SectionCard elevation={0}>
+          <div style={{ marginBottom: 10 }}>
+            <strong style={{ fontSize: 13 }}>{__('Plan Data Management')}</strong>
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div style={{ fontSize: 12, fontWeight: 600 }}>{__('Import & Export Plans (JSON)')}</div>
+              <div style={{ fontSize: 12, color: 'var(--lp-text-subtle)' }}>
+                {__('Export or import leveling and farming plans as JSON')}
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
+                <Tag minimal className="lp-tabular">{__('Active')}: {planCounts.active}</Tag>
+                <Tag minimal className="lp-tabular">{__('Completed')}: {planCounts.completed}</Tag>
+                <Tag minimal className="lp-tabular">{__('Farming')}: {planCounts.farming}</Tag>
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Button
+                size="small"
+                icon="export"
+                onClick={() => this.props.onOpenTransfer && this.props.onOpenTransfer('export')}
+              >
+                {__('Export JSON')}
+              </Button>
+              <Button
+                size="small"
+                icon="import"
+                onClick={() => this.props.onOpenTransfer && this.props.onOpenTransfer('import')}
+              >
+                {__('Import JSON')}
+              </Button>
+            </div>
+          </div>
+
+          <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--lp-divider)' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                  <span style={{ fontSize: 12, fontWeight: 600 }}>{__('Clean Up Missing-Ship Plans')}</span>
+                  {!orphanInfo.dockLoaded && (
+                    <Tag minimal>{__('Waiting for dock data')}</Tag>
+                  )}
+                  {orphanInfo.dockLoaded && orphanPlans.length === 0 && (
+                    <Tag minimal intent={Intent.SUCCESS} icon="tick">{__('All valid')}</Tag>
+                  )}
+                  {orphanInfo.dockLoaded && orphanPlans.length > 0 && (
+                    <Tag minimal intent={Intent.WARNING} className="lp-tabular">
+                      {__('Missing-ship plans')}: {orphanPlans.length}
+                    </Tag>
+                  )}
+                  {cleanedNotice !== null && (
+                    <Tag minimal intent={Intent.SUCCESS} icon="tick" className="lp-tabular">
+                      {__('Missing-ship plans cleaned')}: {cleanedNotice}
+                    </Tag>
+                  )}
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--lp-text-subtle)' }}>
+                  {__('Remove plans whose target ship is no longer in your dock')}
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                {canCleanup && (
+                  <Button
+                    size="small"
+                    icon={showOrphanDetails ? 'chevron-up' : 'chevron-down'}
+                    onClick={this.handleToggleOrphanDetails}
+                  >
+                    {showOrphanDetails ? __('Hide Details') : __('View Details')}
+                  </Button>
+                )}
+                <Button
+                  size="small"
+                  intent={Intent.DANGER}
+                  icon="trash"
+                  disabled={!canCleanup}
+                  onClick={this.handleRequestCleanup}
+                >
+                  {__('Clean Up')}
+                </Button>
+              </div>
+            </div>
+
+            <Collapse isOpen={showOrphanDetails && canCleanup}>
+              <div style={{ marginTop: 10, maxHeight: 220, overflowY: 'auto', border: '1px solid var(--lp-border)', borderRadius: 3 }}>
+                <HTMLTable compact striped style={{ width: '100%' }} className="lp-tabular">
+                  <thead>
+                    <tr>
+                      <th>{__('Ship')}</th>
+                      <th>{__('Target Level')}</th>
+                      <th>{__('Maps')}</th>
+                      <th>{__('Reason')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {orphanPlans.map(item => (
+                      <tr key={item.id}>
+                        <td>
+                          <span style={{ fontWeight: 500 }}>
+                            {item.shipName || (item.shipMasterId ? `#${item.shipMasterId}` : item.id)}
+                          </span>
+                          {item.shipId !== null && (
+                            <span style={{ fontSize: 11, color: 'var(--lp-text-subtle)', marginLeft: 6 }}>
+                              ID: {item.shipId}
+                            </span>
+                          )}
+                          {item.completed && (
+                            <Tag minimal style={{ marginLeft: 6 }}>{__('Completed')}</Tag>
+                          )}
+                          {item.type === 'farming' && (
+                            <Tag minimal style={{ marginLeft: 6 }}>{__('Farming')}</Tag>
+                          )}
+                        </td>
+                        <td>{item.targetLevel !== null ? `Lv.${item.targetLevel}` : '-'}</td>
+                        <td style={{ color: 'var(--lp-text-muted)' }}>
+                          {(item.maps || []).map(formatMapName).join(', ') || '-'}
+                        </td>
+                        <td style={{ color: 'var(--lp-warning)' }}>
+                          {translateOrphanReason(item.reasonKey)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </HTMLTable>
+              </div>
+            </Collapse>
+          </div>
+        </SectionCard>
+
+        <Alert
+          isOpen={showCleanupAlert}
+          icon="trash"
+          intent={Intent.DANGER}
+          cancelButtonText={__('Cancel')}
+          confirmButtonText={__('Clean Up')}
+          canEscapeKeyCancel
+          canOutsideClickCancel
+          onCancel={this.handleCancelCleanup}
+          onConfirm={this.handleConfirmCleanup}
+        >
+          <p style={{ margin: 0 }}>
+            {__('Are you sure you want to remove all plans whose target ship cannot be found?')}
+          </p>
+        </Alert>
+
         <SyncGrid>
           <SyncCard
             title={__('Equipment-Ship Data Sync')}
@@ -369,12 +622,21 @@ class PlanSettings extends Component {
 }
 
 const mapStateToProps = createSelector(
-  [planSettingsSelector, personalStatsSelector, equipSyncMetaSelector, kaisouSyncMetaSelector],
-  (settings, personalStats, equipSyncMeta, kaisouSyncMeta) => ({
+  [
+    planSettingsSelector,
+    personalStatsSelector,
+    equipSyncMetaSelector,
+    kaisouSyncMetaSelector,
+    plansSelector,
+    orphanPlansSelector,
+  ],
+  (settings, personalStats, equipSyncMeta, kaisouSyncMeta, plans, orphanInfo) => ({
     settings,
     personalStats,
     equipSyncMeta,
     kaisouSyncMeta,
+    plans,
+    orphanInfo,
   })
 )
 

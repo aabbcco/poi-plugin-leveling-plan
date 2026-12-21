@@ -30,7 +30,7 @@ class PlanForm extends Component {
   }
 
   buildInitialState = (props) => {
-    const { editingPlan } = props
+    const { editingPlan, prefill } = props
     const isFarming = props.planType === 'farming' || (editingPlan && editingPlan.type === 'farming')
 
     let selectionMode = 'shipName'
@@ -40,10 +40,18 @@ class PlanForm extends Component {
       selectedTargets = editingPlan.targets
     }
 
+    const usePrefill = !editingPlan && !isFarming && prefill && prefill.shipId
+
     return {
-      shipId: editingPlan ? (isFarming ? (editingPlan.targets ? '' : editingPlan.shipMasterId) : editingPlan.shipId) : '',
-      startLevel: editingPlan ? (editingPlan.startLevel !== undefined && editingPlan.startLevel !== null ? String(editingPlan.startLevel) : '') : '1',
-      targetLevel: editingPlan ? (editingPlan.targets ? '' : String(editingPlan.targetLevel)) : '',
+      shipId: editingPlan
+        ? (isFarming ? (editingPlan.targets ? '' : editingPlan.shipMasterId) : editingPlan.shipId)
+        : (usePrefill ? prefill.shipId : ''),
+      startLevel: editingPlan
+        ? (editingPlan.startLevel !== undefined && editingPlan.startLevel !== null ? String(editingPlan.startLevel) : '')
+        : (usePrefill && prefill.startLevel !== undefined && prefill.startLevel !== null ? String(prefill.startLevel) : '1'),
+      targetLevel: editingPlan
+        ? (editingPlan.targets ? '' : String(editingPlan.targetLevel))
+        : (usePrefill && prefill.targetLevel !== undefined && prefill.targetLevel !== null ? String(prefill.targetLevel) : ''),
       maps: editingPlan ? editingPlan.maps : [],
       errors: [],
       selectionMode,

@@ -6,6 +6,10 @@ resetWindow()
 
 const {
   RESOURCE_INDEX,
+  BLUEPRINT_ITEM_ID,
+  RARE_CONSUMABLE_IDS,
+  hasRareMaterialInCost,
+  hasBlueprintInCost,
   emptyCost,
   addCost,
   getShipMaterials,
@@ -15,6 +19,7 @@ const {
   buildRemodelIndex,
   getShipRemodelDetail,
   getShipRemodelCost,
+  getShipFullRemodelTree,
   calcShortage,
   calcAllShortages,
 } = loadDist('utils/kaisou-cost')
@@ -259,10 +264,13 @@ describe('kaisou-cost: remodel cost calculation & shortages', () => {
     // Also reads from window.config when remoteMaterials omitted
     window.config.set('plugin.poi-plugin-leveling-plan.kaisouMaterials', override)
     assert.equal(getShipMaterials(11).ammo, 777)
+    // Passing null explicitly skips window.config and uses bundled data
+    assert.equal(getShipMaterials(11, null).ammo, 100)
   })
 
   it('parses materials, sums costs, and computes resource/useitem/equipment shortages', () => {
-    const c1 = parseShipMaterials({ ammo: 500, steel: 1000, consumable: [[58, 1], [3, 20]], equipment: [[42, 1]] })
+    assert.deepEqual(parseShipMaterials(null), emptyCost())
+    const c1 = parseShipMaterials({ ammo: 500, steel: 1000, consumable: [[58, 1], [3, 20], [1, 3], [4, 2]], equipment: [[42, 1]] })
     const c2 = parseShipMaterials({ ammo: 200, steel: 300, consumable: [[58, 2], [2, 10]], equipment: [[42, 2]] })
     const total = addCost(c1, c2)
     assert.equal(total.ammo, 700)
@@ -270,13 +278,17 @@ describe('kaisou-cost: remodel cost calculation & shortages', () => {
     assert.equal(total.consumable['58'], 3)
     assert.equal(total.consumable['3'], 20)
     assert.equal(total.consumable['2'], 10)
+    assert.equal(total.consumable['1'], 3)
+    assert.equal(total.consumable['4'], 2)
     assert.equal(total.equipment['42'], 3)
 
     const resources = []
     resources[RESOURCE_INDEX.ammo] = 600
     resources[RESOURCE_INDEX.steel] = 2000
     resources[RESOURCE_INDEX.buildkit] = 4
+    resources[RESOURCE_INDEX.bucket] = 1
     resources[RESOURCE_INDEX.devmat] = 15
+    resources[RESOURCE_INDEX.screw] = 5
 
     const shortages = calcAllShortages(
       total,
@@ -289,8 +301,209 @@ describe('kaisou-cost: remodel cost calculation & shortages', () => {
     assert.equal(shortages.steel.gap, 0)
     assert.equal(shortages.devmat.gap, 5)
     assert.equal(shortages.buildkit.gap, 6)
+    assert.equal(shortages.consumable['1'].gap, 2)
+    assert.equal(shortages.consumable['4'].gap, 0)
     assert.equal(shortages.consumable['58'].gap, 2)
     assert.equal(shortages.consumable['3'].gap, 5)
     assert.equal(shortages.equipment['42'].gap, 1)
+
+    // Non-array resources degrades safely
+    const noResShortages = calcAllShortages(total, null, {}, {})
+    assert.equal(noResShortages.ammo.available, 0)
+    assert.equal(noResShortages.ammo.gap, 700)
+  })
+})
+
+describe('kaisou-cost: getShipFullRemodelTree & rare material helpers', () => {
+  beforeEach(() => {
+    resetWindow()
+  })
+
+  it('detects blueprint and rare consumable IDs in parsed costs', () => {
+    assert.equal(BLUEPRINT_ITEM_ID, 58)
+    assert.deepEqual(RARE_CONSUMABLE_IDS, [58, 65, 75, 77, 78, 94, 100, 899])
+
+    const basic = parseShipMaterials({ ammo: 100, steel: 100, consumable: [[3, 20], [2, 10]], equipment: [] })
+    assert.equal(hasRareMaterialInCost(basic), false)
+    assert.equal(hasBlueprintInCost(basic), false)
+
+    const blueprint = parseShipMaterials({ ammo: 380, steel: 270, consumable: [[58, 1], [3, 20]], equipment: [] })
+    assert.equal(hasRareMaterialInCost(blueprint), true)
+    assert.equal(hasBlueprintInCost(blueprint), true)
+
+    const catapult = parseShipMaterials({ ammo: 1200, steel: 3700, consumable: [[65, 1]], equipment: [] })
+    assert.equal(hasRareMaterialInCost(catapult), true)
+    assert.equal(hasBlueprintInCost(catapult), false)
+
+    assert.equal(hasRareMaterialInCost({ consumable: { 58: 0 } }), false)
+    assert.equal(hasBlueprintInCost({ consumable: { 58: 0 } }), false)
+    assert.equal(hasRareMaterialInCost(null), false)
+    assert.equal(hasBlueprintInCost(null), false)
+  })
+
+  it('handles missing/invalid ships, invalid afterlv, and maxed ships cleanly', () => {
+    const missing = getShipFullRemodelTree(999999, 10, sample$Ships, null, sampleRemoteMaterials)
+    assert.equal(missing.status, 'maxed')
+    assert.equal(missing.isInCycle, false)
+    assert.deepEqual(missing.nodes, [])
+    assert.equal(missing.nextStep, null)
+
+    const maxed = getShipFullRemodelTree(426, 80, sample$Ships, null, sampleRemoteMaterials)
+    assert.equal(maxed.status, 'maxed')
+    assert.equal(maxed.nodes.length, 3)
+    assert.equal(maxed.nodes[2].role, 'current')
+    assert.equal(maxed.nextStep, null)
+
+    // Non-cyclic ship with invalid api_afterlv (0 or >= 200) must NOT be classified as convertible
+    const badLvShips = {
+      1: { api_id: 1, api_name: 'SpecialA', api_aftershipid: '2', api_afterlv: 0 },
+      2: { api_id: 2, api_name: 'SpecialB', api_aftershipid: '0', api_afterlv: 0 },
+      3: { api_id: 3, api_name: 'HighLvA', api_aftershipid: '4', api_afterlv: 200 },
+      4: { api_id: 4, api_name: 'HighLvB', api_aftershipid: '0', api_afterlv: 0 },
+    }
+    assert.equal(getShipFullRemodelTree(1, 50, badLvShips, null, {}).status, 'maxed')
+    assert.equal(getShipFullRemodelTree(3, 50, badLvShips, null, {}).status, 'maxed')
+  })
+
+  it('supports precomputed remodelContext and falls back cleanly on stale context', () => {
+    const idx = buildRemodelIndex(sample$Ships)
+    const uniqueMap = {}
+    idx.uniqueIds.forEach(uid => {
+      idx.chains[uid].forEach(id => { uniqueMap[id] = uid })
+    })
+    const tree = getShipFullRemodelTree(201, 25, sample$Ships, { chains: idx.chains, uniqueMap }, sampleRemoteMaterials)
+    assert.equal(tree.status, 'upcoming')
+    assert.equal(tree.rootId, 11)
+    assert.deepEqual(tree.nodes.map(n => n.role), ['past', 'current', 'upcoming'])
+
+    // Stale context where rawFullChain does not include startId
+    const staleTree = getShipFullRemodelTree(201, 25, sample$Ships, { chains: { 11: [11] }, uniqueMap: { 201: '11' } }, sampleRemoteMaterials)
+    assert.equal(staleTree.status, 'upcoming')
+    assert.equal(staleTree.nextStep.toId, 426)
+  })
+
+  it('classifies linear upcoming, ready (single and delayed multi-stage), and computes costs', () => {
+    const upcoming = getShipFullRemodelTree(11, 1, sample$Ships, null, sampleRemoteMaterials)
+    assert.equal(upcoming.status, 'upcoming')
+    assert.equal(upcoming.readyStepsCount, 0)
+    assert.equal(upcoming.remainingSteps.length, 2)
+    assert.equal(upcoming.nextStep.toId, 201)
+    assert.equal(upcoming.nextStep.levelGap, 19)
+    assert.equal(upcoming.remainingTotalCost.ammo, 480)
+    assert.equal(upcoming.hasAnyBlueprint, true)
+    assert.equal(upcoming.hasAnyRareMaterial, true)
+    assert.deepEqual(upcoming.nodes.map(n => n.role), ['current', 'upcoming', 'upcoming'])
+
+    const readyOne = getShipFullRemodelTree(11, 25, sample$Ships, null, sampleRemoteMaterials)
+    assert.equal(readyOne.status, 'ready')
+    assert.equal(readyOne.readyStepsCount, 1)
+    assert.equal(readyOne.nextStep.isReady, true)
+    assert.equal(readyOne.nextStep.levelGap, 0)
+    assert.deepEqual(readyOne.nodes.map(n => n.role), ['current', 'ready', 'upcoming'])
+
+    const delayedTwo = getShipFullRemodelTree(11, 75, sample$Ships, null, sampleRemoteMaterials)
+    assert.equal(delayedTwo.status, 'ready')
+    assert.equal(delayedTwo.readyStepsCount, 2)
+    assert.deepEqual(delayedTwo.nodes.map(n => n.role), ['current', 'ready', 'ready'])
+  })
+
+  it('handles 6-stage Chitose and rename-and-back Yukikaze chains', () => {
+    const chitose = getShipFullRemodelTree(102, 1, sample$Ships, null, null)
+    assert.equal(chitose.status, 'upcoming')
+    assert.equal(chitose.nodes.length, 6)
+    assert.equal(chitose.remainingSteps.length, 5)
+    assert.equal(chitose.remainingTotalCost.ammo, 800)
+
+    const yukikaze = getShipFullRemodelTree(228, 72, sample$Ships, null, null)
+    assert.equal(yukikaze.status, 'ready')
+    assert.equal(yukikaze.nodes[0].role, 'past')
+    assert.equal(yukikaze.nodes[1].role, 'current')
+    assert.equal(yukikaze.nodes[2].name, '丹陽')
+    assert.equal(yukikaze.nodes[2].role, 'ready')
+    assert.equal(yukikaze.nodes[3].name, '雪風改二')
+    assert.equal(yukikaze.nodes[3].role, 'upcoming')
+    assert.equal(yukikaze.remainingTotalCost.consumable['58'], 3)
+  })
+
+  it('handles 2-way, 3-way, pure (Soya), and asymmetric (Ryuuhou) reversible cycles', () => {
+    // 翔鶴 2-way cycle
+    const shoukakuBase = getShipFullRemodelTree(110, 1, sample$Ships, null, sampleRemoteMaterials)
+    assert.equal(shoukakuBase.status, 'upcoming')
+    assert.equal(shoukakuBase.isInCycle, false)
+    assert.equal(shoukakuBase.cycleStartIdx, 2)
+    assert.equal(shoukakuBase.remainingSteps.length, 3)
+
+    const shoukakuKaiReady = getShipFullRemodelTree(288, 82, sample$Ships, null, sampleRemoteMaterials)
+    assert.equal(shoukakuKaiReady.status, 'ready')
+    assert.deepEqual(shoukakuKaiReady.nodes.map(n => n.role), ['past', 'current', 'ready', 'upcoming'])
+
+    const shoukakuConv = getShipFullRemodelTree(461, 92, sample$Ships, null, sampleRemoteMaterials)
+    assert.equal(shoukakuConv.status, 'convertible')
+    assert.equal(shoukakuConv.isInCycle, true)
+    assert.equal(shoukakuConv.remainingSteps.length, 0)
+    assert.equal(shoukakuConv.cycleSteps.length, 2)
+    assert.equal(shoukakuConv.nextStep.fromId, 461)
+    assert.equal(shoukakuConv.nextStep.toId, 466)
+    assert.deepEqual(shoukakuConv.remainingTotalCost, emptyCost())
+    assert.deepEqual(shoukakuConv.nodes.map(n => n.role), ['past', 'past', 'current', 'cycle'])
+
+    // 加賀 3-way cycle: Lv.83 exposes isInCycle and keeps nextStep originating from current form 610
+    const kagaLv83 = getShipFullRemodelTree(610, 83, sample$Ships, null, sampleRemoteMaterials)
+    assert.equal(kagaLv83.isInCycle, true)
+    assert.equal(kagaLv83.cycleSteps.length, 3)
+    assert.equal(kagaLv83.nextStep.fromId, 610)
+    assert.equal(kagaLv83.nextStep.toId, 698)
+    assert.equal(kagaLv83.status, 'upcoming')
+
+    // Invalid api_afterlv inside cycle edges is filtered out (no fake Lv.0 Ready step)
+    const badCycleShips = {
+      1: { api_id: 1, api_name: 'CycA', api_aftershipid: '2', api_afterlv: 0 },
+      2: { api_id: 2, api_name: 'CycB', api_aftershipid: '1', api_afterlv: 80 },
+    }
+    const badCycleTree = getShipFullRemodelTree(1, 50, badCycleShips, null, {})
+    assert.equal(badCycleTree.cycleSteps.length, 1)
+    assert.equal(badCycleTree.cycleSteps[0].fromId, 2)
+
+    const kagaConv = getShipFullRemodelTree(610, 95, sample$Ships, null, sampleRemoteMaterials)
+    assert.equal(kagaConv.status, 'convertible')
+    assert.equal(kagaConv.isInCycle, true)
+    assert.equal(kagaConv.cycleSteps.length, 3)
+    assert.equal(kagaConv.nextStep.fromId, 610)
+    assert.equal(kagaConv.nextStep.toId, 698)
+    assert.deepEqual(kagaConv.nodes.map(n => n.role), ['past', 'past', 'cycle', 'cycle', 'current'])
+
+    // 宗谷 pure 3-way cycle: Lv.30 upcoming vs Lv.60 convertible, no node marked 'past'
+    const soyaLv30 = getShipFullRemodelTree(699, 30, sample$Ships, null, sampleRemoteMaterials)
+    assert.equal(soyaLv30.status, 'upcoming')
+    assert.equal(soyaLv30.isInCycle, true)
+    assert.equal(soyaLv30.cycleStartIdx, 0)
+    assert.ok(soyaLv30.nodes.every(n => n.role !== 'past'))
+    assert.equal(soyaLv30.nodes.filter(n => n.role === 'upcoming').length, 2)
+
+    const soyaLv60 = getShipFullRemodelTree(699, 60, sample$Ships, null, sampleRemoteMaterials)
+    assert.equal(soyaLv60.status, 'convertible')
+    assert.equal(soyaLv60.isInCycle, true)
+    assert.equal(soyaLv60.cycleStartIdx, 0)
+    assert.equal(soyaLv60.cycleSteps.length, 3)
+    assert.equal(soyaLv60.nextStep.toId, 645)
+    assert.ok(soyaLv60.nodes.every(n => n.role !== 'past'))
+    assert.equal(soyaLv60.nodes.filter(n => n.role === 'cycle').length, 2)
+
+    // 龍鳳 asymmetric 2-way cycle: 883 (to 888 @ Lv.88) <-> 888 (to 883 @ Lv.80)
+    const ryuuhouUpcoming = getShipFullRemodelTree(883, 85, sample$Ships, null, null)
+    assert.equal(ryuuhouUpcoming.status, 'upcoming')
+    assert.equal(ryuuhouUpcoming.nextStep.toId, 888)
+    assert.equal(ryuuhouUpcoming.nextStep.levelGap, 3)
+    assert.deepEqual(ryuuhouUpcoming.nodes.map(n => n.role), ['past', 'past', 'past', 'current', 'upcoming'])
+
+    const ryuuhouConv = getShipFullRemodelTree(888, 88, sample$Ships, null, null)
+    assert.equal(ryuuhouConv.status, 'convertible')
+    assert.equal(ryuuhouConv.nextStep.toId, 883)
+    assert.deepEqual(ryuuhouConv.nodes.map(n => n.role), ['past', 'past', 'past', 'cycle', 'current'])
+
+    const ryuuhou888Lv79 = getShipFullRemodelTree(888, 79, sample$Ships, null, null)
+    assert.equal(ryuuhou888Lv79.status, 'upcoming')
+    assert.equal(ryuuhou888Lv79.nextStep.toId, 883)
+    assert.equal(ryuuhou888Lv79.nextStep.levelGap, 1)
   })
 })

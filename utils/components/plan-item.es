@@ -18,6 +18,8 @@ import {
   CostStrip,
   FarmingGrid,
   FarmingHideSm,
+  ResourceGrid,
+  ResourceTile,
 } from './ui-styles'
 import { getShipRemodelCost, calcAllShortages } from '../../utils/kaisou-cost'
 import _ from 'lodash'
@@ -25,10 +27,89 @@ import _ from 'lodash'
 const { __ } = window.i18n['poi-plugin-leveling-plan']
 
 export const MATERIAL_ICON_ID = { 1: 6, 2: 5, 3: 7, 4: 8 }
+export const FLEET_LABEL_KEYS = ['Fleet 1', 'Fleet 2', 'Fleet 3', 'Fleet 4']
 
 export const hasRemodelCost = cost => (
   cost && (cost.ammo > 0 || cost.steel > 0 || Object.keys(cost.consumable || {}).length > 0)
 )
+
+export const buildCostSummaryItems = (totalCost, resources, useitems) => {
+  const shortages = calcAllShortages(totalCost, resources, useitems || {}, {})
+  const items = []
+
+  if (totalCost.ammo > 0) {
+    items.push({
+      key: 'ammo',
+      icon: <MaterialIcon materialId={2} className="material-icon-sm" />,
+      count: totalCost.ammo,
+      gap: shortages.ammo?.gap || 0,
+    })
+  }
+  if (totalCost.steel > 0) {
+    items.push({
+      key: 'steel',
+      icon: <MaterialIcon materialId={3} className="material-icon-sm" />,
+      count: totalCost.steel,
+      gap: shortages.steel?.gap || 0,
+    })
+  }
+
+  Object.entries(totalCost.consumable || {}).forEach(([itemId, count]) => {
+    const numId = Number(itemId)
+    const isMaterial = numId >= 1 && numId <= 4
+    items.push({
+      key: `c-${itemId}`,
+      icon: isMaterial
+        ? <MaterialIcon materialId={MATERIAL_ICON_ID[numId]} className="material-icon-sm" />
+        : <UseitemIcon useitemId={numId} className="useitem-icon-sm" />,
+      count,
+      gap: _.get(shortages, ['consumable', itemId, 'gap'], 0),
+    })
+  })
+
+  return items
+}
+
+export const CostSummaryGrid = ({ items }) => (
+  <ResourceGrid>
+    {items.map(item => (
+      <ResourceTile key={item.key} $short={item.gap > 0}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          {item.icon}
+          <strong style={{ fontSize: 13 }}>{item.count.toLocaleString()}</strong>
+        </span>
+        {item.gap > 0 && (
+          <Tag minimal intent={Intent.DANGER}>
+            -{item.gap.toLocaleString()}
+          </Tag>
+        )}
+      </ResourceTile>
+    ))}
+  </ResourceGrid>
+)
+
+export const RemodelStatusTag = ({ ship, showGap = false }) => {
+  if (ship.status === 'ready') {
+    return (
+      <Tag minimal intent={Intent.SUCCESS}>
+        {__('Ready')}
+      </Tag>
+    )
+  }
+  if (ship.status === 'convertible') {
+    return (
+      <Tag minimal intent={Intent.WARNING}>
+        {__('Reversible')}
+      </Tag>
+    )
+  }
+  const gap = ship.nextStep ? ship.nextStep.levelGap : 0
+  return (
+    <Tag minimal intent={Intent.PRIMARY} className="lp-tabular">
+      {showGap ? `-${gap} Lv` : __('Upcoming')}
+    </Tag>
+  )
+}
 
 export const RemodelCostDisplay = React.memo(({ cost, resources, useitems }) => {
   if (!hasRemodelCost(cost)) {
@@ -86,6 +167,18 @@ export const RemodelCostDisplay = React.memo(({ cost, resources, useitems }) => 
   )
 })
 
+const translateMissingReason = (key) => {
+  switch (key) {
+    case 'Ship does not match dock':
+      return __('Ship does not match dock')
+    case 'Ship master data not found':
+      return __('Ship master data not found')
+    case 'Ship not found in dock':
+    default:
+      return __('Ship not found in dock')
+  }
+}
+
 export const PlanItem = React.memo(({
   planDetail,
   onEdit,
@@ -101,6 +194,7 @@ export const PlanItem = React.memo(({
 
   const {
     id,
+    shipId,
     shipMasterId,
     shipName,
     startLv,
@@ -112,7 +206,65 @@ export const PlanItem = React.memo(({
     progress,
     mapDetails,
     completed,
+    shipNotFound = false,
+    reasonKey = 'Ship not found in dock',
   } = planDetail
+
+  if (shipNotFound) {
+    const showMissingStartTag = startLv !== undefined && startLv !== null
+    return (
+      <PlanCard elevation={0} $completed={completed} $missing>
+        <PlanCardHeader>
+          <PlanCardHeaderLeft>
+            <ShipAvatarBanner
+              shipMasterId={shipMasterId}
+              enabled={showShipAvatar}
+              variant="card"
+            />
+            <CardTitleGroup>
+              <ShipTitle>{shipName}</ShipTitle>
+              <LevelSpan>→ Lv.{targetLv}</LevelSpan>
+              {showMissingStartTag && (
+                <Tag minimal className="lp-tabular" style={{ color: 'var(--lp-text-subtle)' }}>
+                  {__('From Lv.')}{startLv}
+                </Tag>
+              )}
+              <Tag minimal intent={Intent.WARNING} icon="warning-sign">
+                {__('Ship not found')}
+              </Tag>
+              {completed && (
+                <Tag minimal intent={Intent.SUCCESS}>{__('Completed')}</Tag>
+              )}
+            </CardTitleGroup>
+          </PlanCardHeaderLeft>
+          <ActionGroup>
+            <Tooltip content={__('Delete Plan')}>
+              <Button variant="minimal" size="small" intent={Intent.DANGER} icon="trash" onClick={() => onDelete(id)} aria-label={__('Delete Plan')} />
+            </Tooltip>
+          </ActionGroup>
+        </PlanCardHeader>
+        <PlanCardMain>
+          <div style={{ fontSize: 12, color: 'var(--lp-text-muted)' }}>
+            {translateMissingReason(reasonKey)}
+            {shipId !== undefined && shipId !== null && (
+              <span className="lp-tabular" style={{ color: 'var(--lp-text-subtle)', marginLeft: 8 }}>
+                ID: {shipId}
+              </span>
+            )}
+          </div>
+          {mapDetails && mapDetails.length > 0 && (
+            <MapChipsRow>
+              {mapDetails.map(map => (
+                <MapChip key={map.mapId}>
+                  <strong>{map.mapName}</strong>
+                </MapChip>
+              ))}
+            </MapChipsRow>
+          )}
+        </PlanCardMain>
+      </PlanCard>
+    )
+  }
 
   const remodelCost = (!completed && $ships && shipMasterId && currentLv && targetLv)
     ? getShipRemodelCost(shipMasterId, currentLv, targetLv, $ships, kaisouMaterials)

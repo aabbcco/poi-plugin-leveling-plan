@@ -6,13 +6,16 @@ import { join } from 'path'
 import PlanList from '../utils/components/plan-list'
 import FarmingPlanList from '../utils/components/farming-plan-list'
 import RemodelCosts from '../utils/components/remodel-costs'
+import DockRemodelList from '../utils/components/dock-remodel-list'
 import PlanForm from '../utils/components/plan-form'
 import PlanSettings from '../utils/components/plan-settings'
+import PlanTransferDialog from '../utils/components/plan-transfer-dialog'
 import { PluginRoot, TopBar, ContentScroll } from '../utils/components/ui-styles'
 import {
   plansSelector,
   activePlanDetailsSelector,
   farmingPlanDetailsSelector,
+  dockReadyRemodelCountSelector,
 } from '../utils/selectors'
 import { addPlan, updatePlan, deletePlan, completePlan, updateSettings } from '../utils/config-helper'
 
@@ -33,11 +36,13 @@ export const LevelingPlanArea = connect(state => ({
   plans: plansSelector(state),
   activePlansCount: activePlanDetailsSelector(state).length,
   farmingPlansCount: farmingPlanDetailsSelector(state).length,
+  dockReadyCount: dockReadyRemodelCountSelector(state),
 }))(class levelingPlanArea extends Component {
   static propTypes = {
     plans: PropTypes.object,
     activePlansCount: PropTypes.number,
     farmingPlansCount: PropTypes.number,
+    dockReadyCount: PropTypes.number,
   }
 
   state = {
@@ -46,6 +51,8 @@ export const LevelingPlanArea = connect(state => ({
     editingPlanId: null,
     planType: 'normal',
     pendingDeleteId: null,
+    prefillPlan: null,
+    transferDialogTab: null,
   }
 
   handleTabChange = activeTab => {
@@ -57,6 +64,7 @@ export const LevelingPlanArea = connect(state => ({
       showPlanForm: true,
       editingPlanId: null,
       planType: 'normal',
+      prefillPlan: null,
     })
   }
 
@@ -65,6 +73,16 @@ export const LevelingPlanArea = connect(state => ({
       showPlanForm: true,
       editingPlanId: null,
       planType: 'farming',
+      prefillPlan: null,
+    })
+  }
+
+  handleQuickAddPlan = (prefill) => {
+    this.setState({
+      showPlanForm: true,
+      editingPlanId: null,
+      planType: 'normal',
+      prefillPlan: prefill || null,
     })
   }
 
@@ -75,6 +93,7 @@ export const LevelingPlanArea = connect(state => ({
       showPlanForm: true,
       editingPlanId: planId,
       planType: plan ? (plan.type || 'normal') : 'normal',
+      prefillPlan: null,
     })
   }
 
@@ -83,6 +102,7 @@ export const LevelingPlanArea = connect(state => ({
       showPlanForm: false,
       editingPlanId: null,
       planType: 'normal',
+      prefillPlan: null,
     })
   }
 
@@ -143,6 +163,14 @@ export const LevelingPlanArea = connect(state => ({
     updateSettings(settings)
   }
 
+  handleOpenTransfer = (tab = 'export') => {
+    this.setState({ transferDialogTab: tab === 'import' ? 'import' : 'export' })
+  }
+
+  handleCloseTransfer = () => {
+    this.setState({ transferDialogTab: null })
+  }
+
   render() {
     const {
       activeTab,
@@ -150,10 +178,14 @@ export const LevelingPlanArea = connect(state => ({
       editingPlanId,
       planType,
       pendingDeleteId,
+      prefillPlan,
+      transferDialogTab,
     } = this.state
-    const { plans, activePlansCount, farmingPlansCount } = this.props
+    const { plans, activePlansCount, farmingPlansCount, dockReadyCount } = this.props
 
     const editingPlan = editingPlanId ? plans[editingPlanId] : null
+    const planFormKey = editingPlanId
+      || (prefillPlan ? `prefill-${prefillPlan.shipId}-${prefillPlan.targetLevel}` : 'new')
 
     return (
       <div id="leveling-plan">
@@ -176,6 +208,10 @@ export const LevelingPlanArea = connect(state => ({
                 title={<TabLabel label={__('Farming')} count={farmingPlansCount} />}
               />
               <Tab id="remodel" title={__('Remodel Costs')} />
+              <Tab
+                id="dock-remodel"
+                title={<TabLabel label={__('Remodelable')} count={dockReadyCount} intent={Intent.SUCCESS} />}
+              />
               <Tab id="settings" title={__('Settings')} />
             </Tabs>
             {activeTab === 'plans' && (
@@ -207,20 +243,31 @@ export const LevelingPlanArea = connect(state => ({
             {activeTab === 'remodel' && (
               <RemodelCosts />
             )}
+            {activeTab === 'dock-remodel' && (
+              <DockRemodelList onQuickAddPlan={this.handleQuickAddPlan} />
+            )}
             {activeTab === 'settings' && (
               <PlanSettings
                 onSave={this.handleSaveSettings}
+                onOpenTransfer={this.handleOpenTransfer}
               />
             )}
           </ContentScroll>
 
           <PlanForm
-            key={editingPlanId || 'new'}
+            key={planFormKey}
             show={showPlanForm}
             onHide={this.handleClosePlanForm}
             onSave={this.handleSavePlan}
             editingPlan={editingPlan}
             planType={planType}
+            prefill={prefillPlan}
+          />
+
+          <PlanTransferDialog
+            isOpen={transferDialogTab !== null}
+            initialTab={transferDialogTab || 'export'}
+            onClose={this.handleCloseTransfer}
           />
 
           <Alert

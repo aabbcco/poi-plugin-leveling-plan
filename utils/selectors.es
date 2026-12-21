@@ -6,10 +6,33 @@ import {
 } from 'views/utils/selectors'
 import { exp } from './constants'
 import { getMapExp, calcBattleExp } from './exp-calculator'
-import { calcPlanDetail, formatMapName } from './plan-helpers'
-import { PLUGIN_KEY, KEY_PLANS, KEY_SETTINGS, KEY_STATS, normalizeSettings } from './config-helper'
+import {
+  calcPlanDetail,
+  createMissingShipPlanDetail,
+  formatMapName,
+  findOrphanPlans,
+  getCanonicalShipMasterId,
+  isPlanShipMatching,
+} from './plan-helpers'
+import {
+  PLUGIN_KEY,
+  KEY_PLANS,
+  KEY_SETTINGS,
+  KEY_STATS,
+  KEY_DOCK_REMODEL_PREFS,
+  normalizeSettings,
+  normalizeDockRemodelPrefs,
+} from './config-helper'
 import { getFarmingMap, composeEquipmentList } from './equip-provider'
-import { buildRemodelIndex, getShipRemodelDetail, addCost, emptyCost } from './kaisou-cost'
+import {
+  buildRemodelIndex,
+  getShipRemodelDetail,
+  getShipFullRemodelTree,
+  addCost,
+  emptyCost,
+} from './kaisou-cost'
+
+const EMPTY_FLEETS = []
 
 // ============ 1. 基础数据 Selectors ============
 
@@ -29,6 +52,34 @@ export const $equipmentsSelector = createSelector(
 export const $equipTypesSelector = createSelector(
   [constSelector],
   $const => $const.$equipTypes || {}
+)
+
+// 舰种图鉴数据（静态）
+export const $shipTypesSelector = createSelector(
+  [constSelector],
+  $const => _.get($const, '$shipTypes', {})
+)
+
+// 舰队数据（用于构建船只→舰队映射）
+const fleetsSelector = state => _.get(state, 'info.fleets', EMPTY_FLEETS)
+
+// 船只实例 ID → 所在舰队索引 (0..3)
+export const fleetIdByShipSelector = createSelector(
+  [fleetsSelector],
+  fleets => {
+    const map = {}
+    const fleetList = Array.isArray(fleets) ? fleets : _.values(fleets)
+    fleetList.forEach((fleet, idx) => {
+      if (!fleet || !Array.isArray(fleet.api_ship)) return
+      const fleetIdx = fleet.api_id ? fleet.api_id - 1 : idx
+      fleet.api_ship.forEach(shipId => {
+        if (shipId > 0) {
+          map[shipId] = fleetIdx
+        }
+      })
+    })
+    return map
+  }
 )
 
 // 玩家拥有的舰船（动态）
@@ -94,6 +145,12 @@ export const plansSelector = createSelector(
   config => _.get(config, KEY_PLANS, {})
 )
 
+// 找不到目标舰船的失效计划
+export const orphanPlansSelector = createSelector(
+  [plansSelector, ourShipsSelector, $shipsSelector, shipUniqueMapSelector],
+  (plans, ourShips, $ships, shipUniqueMap) => findOrphanPlans(plans, ourShips, $ships, shipUniqueMap)
+)
+
 // 计划设置
 export const planSettingsSelector = createSelector(
   [state => _.get(state.config, KEY_SETTINGS)],
@@ -105,6 +162,7 @@ export const plansArraySelector = createSelector(
   [plansSelector],
   plans => _(plans)
     .values()
+    .filter(plan => plan && typeof plan === 'object' && !Array.isArray(plan))
     .orderBy(['createdAt'], ['desc'])
     .value()
 )
@@ -117,22 +175,23 @@ export const normalPlansArraySelector = createSelector(
 
 // 所有计划的详情（数组）
 export const allPlanDetailsSelector = createSelector(
-  [normalPlansArraySelector, ourShipsSelector, $shipsSelector, personalStatsSelector, planSettingsSelector],
-  (plans, ships, $ships, personalStats, settings) => {
+  [normalPlansArraySelector, ourShipsSelector, $shipsSelector, personalStatsSelector, planSettingsSelector, shipUniqueMapSelector],
+  (plans, ships, $ships, personalStats, settings, shipUniqueMap) => {
     return plans
       .map(plan => {
         try {
           const ship = ships[plan.shipId]
-          if (!ship) {
-            console.warn('[LevelingPlan] Ship not found for plan:', plan.id, 'shipId:', plan.shipId)
-            return null
+          const match = isPlanShipMatching(plan, ship, shipUniqueMap, $ships)
+          if (!match.matched) {
+            console.warn('[LevelingPlan] Ship mismatch or not found for plan:', plan.id, 'shipId:', plan.shipId, match.reasonKey)
+            return createMissingShipPlanDetail(plan, $ships[plan.shipMasterId] || null, match.reasonKey)
           }
 
           const currentMasterId = ship.api_ship_id || plan.shipMasterId
           const $ship = $ships[currentMasterId] || $ships[plan.shipMasterId]
           if (!$ship) {
             console.warn('[LevelingPlan] Ship master data not found for plan:', plan.id, 'shipMasterId:', currentMasterId)
-            return null
+            return createMissingShipPlanDetail(plan, null, 'Ship master data not found')
           }
 
           return calcPlanDetail(plan, ship, $ship, personalStats, settings)
@@ -224,7 +283,7 @@ export const kaisouMaterialsSelector = createSelector(
 export const remodelCostsSummarySelector = createSelector(
   [activePlanDetailsSelector, $shipsSelector, kaisouMaterialsSelector],
   (plans, $ships, kaisouMaterials) => {
-    const planCosts = (plans || []).map(plan => {
+    const planCosts = (plans || []).filter(plan => !plan.shipNotFound).map(plan => {
       const costData = getShipRemodelDetail(
         plan.shipMasterId,
         plan.currentLv,
@@ -273,14 +332,128 @@ export const kaisouSyncMetaSelector = createSelector(
   config => _.get(config, `${PLUGIN_KEY}.kaisouMeta`, {})
 )
 
+// ============ 4b. 船坞可改造船只 Selectors ============
+
+// 长期筛选偏好（持久化至 config）
+export const dockRemodelPrefsSelector = createSelector(
+  [state => _.get(state.config, KEY_DOCK_REMODEL_PREFS)],
+  rawPrefs => normalizeDockRemodelPrefs(rawPrefs)
+)
+
+// 进行中计划的船只实例映射: shipId → planId（不依赖 stats/settings，避免无关变更触发全船坞重算）
+export const activePlanShipIdMapSelector = createSelector(
+  [plansSelector, ourShipsSelector, shipUniqueMapSelector, $shipsSelector],
+  (plans, ships, shipUniqueMap, $ships) => {
+    const map = {}
+    Object.values(plans || {}).forEach(plan => {
+      if (
+        plan
+        && typeof plan === 'object'
+        && !Array.isArray(plan)
+        && plan.type !== 'farming'
+        && !plan.completed
+        && plan.shipId !== undefined
+        && plan.shipId !== null
+        && isPlanShipMatching(plan, ships[plan.shipId], shipUniqueMap, $ships).matched
+      ) {
+        map[plan.shipId] = plan.id
+      }
+    })
+    return map
+  }
+)
+
+// 仓库中全部可改造船只（不依赖 info.resources / info.useitems，避免资源跳动重算）
+export const dockRemodelableShipsSelector = createSelector(
+  [
+    ourShipsSelector,
+    $shipsSelector,
+    $shipTypesSelector,
+    remodelIndexSelector,
+    shipUniqueMapSelector,
+    kaisouMaterialsSelector,
+    activePlanShipIdMapSelector,
+    fleetIdByShipSelector,
+  ],
+  (
+    ourShips,
+    $ships,
+    $shipTypes,
+    remodelIndex,
+    uniqueMap,
+    kaisouMaterials,
+    activePlanShipIdMap,
+    fleetIdByShip
+  ) => {
+    const remodelContext = {
+      chains: remodelIndex.chains,
+      uniqueMap,
+    }
+
+    return Object.values(ourShips)
+      .map(ship => {
+        if (!ship) return null
+        const masterId = ship.api_ship_id
+        const $ship = $ships[masterId]
+        if (!$ship) return null
+
+        const currentLv = Number(ship.api_lv || 0)
+        const tree = getShipFullRemodelTree(
+          masterId,
+          currentLv,
+          $ships,
+          remodelContext,
+          kaisouMaterials
+        )
+        if (tree.status === 'maxed') return null
+
+        const stype = Number($ship.api_stype || 0)
+        const stypeName = _.get($shipTypes, [stype, 'api_name'], '')
+        const shipName = $ship.api_name || ''
+        const shipYomi = $ship.api_yomi || shipName
+        const fleetIndex = fleetIdByShip[ship.api_id] !== undefined
+          ? fleetIdByShip[ship.api_id]
+          : -1
+
+        const searchableNames = _.uniq([
+          shipName,
+          shipYomi,
+          ...tree.nodes.filter(n => n.role !== 'past').map(n => n.name),
+        ]).filter(Boolean)
+
+        return {
+          shipId: ship.api_id,
+          shipMasterId: masterId,
+          shipName,
+          shipYomi,
+          stype,
+          stypeName,
+          currentLv,
+          currentExp: ship.api_exp?.[0] || 0,
+          isLocked: ship.api_locked === 1,
+          fleetIndex,
+          activePlanId: activePlanShipIdMap[ship.api_id] || null,
+          searchableNames,
+          ...tree,
+        }
+      })
+      .filter(Boolean)
+  }
+)
+
+export const dockReadyRemodelCountSelector = createSelector(
+  [dockRemodelableShipsSelector],
+  ships => ships.filter(s => s.status === 'ready').length
+)
+
 // ============ 5. 养殖计划 Selectors ============
 
 // 养殖计划（type === 'farming'）
 export const farmingPlansSelector = createSelector(
   [plansSelector],
   plans => _(plans)
-    .filter(plan => plan.type === 'farming')
     .values()
+    .filter(plan => plan && typeof plan === 'object' && !Array.isArray(plan) && plan.type === 'farming')
     .orderBy(['createdAt'], ['desc'])
     .value()
 )
@@ -308,8 +481,9 @@ export const farmingPlanDetailsSelector = createSelector(
     personalStatsSelector,
     planSettingsSelector,
     instancesByUniqueIdSelector,
+    shipUniqueMapSelector,
   ],
-  (plans, $ships, personalStats, settings, instancesByUniqueId) => {
+  (plans, $ships, personalStats, settings, instancesByUniqueId, shipUniqueMap) => {
     const {
       defaultRank = 0,
       defaultIsFlagship = true,
@@ -334,8 +508,10 @@ export const farmingPlanDetailsSelector = createSelector(
         const targets = plan.targets
           || [{ shipMasterId: plan.shipMasterId, targetLevel: plan.targetLevel }]
 
-        const targetDetails = targets.map(({ shipMasterId, targetLevel }) => {
-          const shipUniqueId = shipMasterId
+        const targetDetails = targets.map(target => {
+          if (!target || typeof target !== 'object') return null
+          const { shipMasterId, targetLevel } = target
+          const shipUniqueId = getCanonicalShipMasterId(shipMasterId, shipUniqueMap) || shipMasterId
           const $baseShip = $ships[shipUniqueId]
           if (!$baseShip) return null
 
@@ -383,7 +559,7 @@ export const farmingPlanDetailsSelector = createSelector(
           const totalInstancesOwned = (instancesByUniqueId[shipUniqueId] || []).length
 
           return {
-            shipMasterId,
+            shipMasterId: shipUniqueId,
             shipName: $baseShip.api_name,
             $baseShip,
             targetLv,

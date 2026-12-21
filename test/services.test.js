@@ -1,6 +1,6 @@
 const { describe, it, beforeEach, afterEach } = require('node:test')
 const assert = require('node:assert/strict')
-const { resetWindow, loadDist, clearDistCache } = require('./test-helper')
+const { resetWindow, mockModule, resetMocks, loadDist, clearDistCache } = require('./test-helper')
 
 describe('services/auto-complete-observer', () => {
   beforeEach(() => {
@@ -94,6 +94,84 @@ describe('services/auto-complete-observer', () => {
     // After unsubscribe, subsequent level ups should not trigger
     unsubscribe()
     assert.equal(subscribers.size, 0)
+  })
+
+  it('safely ignores active plans whose target ship is missing from info.ships', () => {
+    const {
+      checkAndCompletePlans,
+      handleShipLevelChange,
+    } = loadDist('services/auto-complete-observer')
+    const { KEY_PLANS } = loadDist('utils/config-helper')
+
+    window.config.set(KEY_PLANS, {
+      pOrphan: { id: 'pOrphan', shipId: 99999, targetLevel: 20, completed: false },
+    })
+    window._reduxStoreState.info = {
+      ships: {
+        10: { api_id: 10, api_ship_id: 11, api_lv: 20 },
+      },
+    }
+    window._reduxStoreState.const = {
+      $ships: { 11: { api_name: '吹雪' } },
+    }
+
+    assert.doesNotThrow(() => checkAndCompletePlans([{ shipId: 99999, oldLv: 19, newLv: 20 }]))
+    assert.doesNotThrow(() => handleShipLevelChange(null, { 99999: 20, 10: 20 }, { 99999: 19, 10: 20 }))
+    assert.equal(window.config.get(KEY_PLANS).pOrphan.completed, false)
+    assert.equal(window._notifications.length, 0)
+  })
+
+  it('handles invalid store, missing views/create-store, subscribe error, and completePlan throw', () => {
+    const { initAutoCompleteObserver, checkAndCompletePlans } = loadDist('services/auto-complete-observer')
+    const { KEY_PLANS } = loadDist('utils/config-helper')
+
+    const origError = console.error
+    const origWarn = console.warn
+    const errors = []
+    const warns = []
+    console.error = (...args) => errors.push(args.join(' '))
+    console.warn = (...args) => warns.push(args.join(' '))
+    try {
+      // Invalid store object (missing getState / subscribe)
+      assert.equal(initAutoCompleteObserver({}), null)
+      assert.ok(errors.some(e => e.includes('Invalid store object')))
+
+      // Missing views/create-store (not mocked / not resolvable)
+      assert.equal(initAutoCompleteObserver(), null)
+      assert.ok(warns.some(w => w.includes('views/create-store')))
+      assert.ok(errors.some(e => e.includes('Redux store not available')))
+
+      // views/create-store exists but subscribe throws -> outer catch returns null
+      mockModule('views/create-store', {
+        store: {
+          getState: () => ({ info: { ships: {} } }),
+          subscribe: () => { throw new Error('subscribe boom') },
+        },
+      })
+      assert.equal(initAutoCompleteObserver(), null)
+      assert.ok(errors.some(e => e.includes('Failed to initialize auto-complete observer')))
+      resetMocks()
+
+      // completePlan throws inside checkAndCompletePlans -> caught, no notification
+      window.config.set(KEY_PLANS, {
+        p1: { id: 'p1', shipId: 10, targetLevel: 20, completed: false },
+      })
+      window._reduxStoreState.info = {
+        ships: { 10: { api_id: 10, api_ship_id: 11, api_lv: 20 } },
+      }
+      const origSet = window.config.set
+      window.config.set = () => { throw new Error('disk full') }
+      try {
+        assert.doesNotThrow(() => checkAndCompletePlans([{ shipId: 10, oldLv: 19, newLv: 20 }]))
+      } finally {
+        window.config.set = origSet
+      }
+      assert.ok(errors.some(e => e.includes('Error auto-completing plan p1')))
+      assert.equal(window._notifications.length, 0)
+    } finally {
+      console.error = origError
+      console.warn = origWarn
+    }
   })
 })
 
@@ -255,7 +333,7 @@ describe('services/sync-service', () => {
 
   it('handles HTTP/network errors cleanly', async () => {
     global.fetch = async () => ({ ok: false, status: 503 })
-    const { manualEquipSync, initEquipSync } = loadDist('services/sync-service')
+    const { manualEquipSync, manualKaisouSync, initEquipSync, initKaisouSync } = loadDist('services/sync-service')
 
     const res = await manualEquipSync()
     assert.equal(res.success, false)
@@ -263,5 +341,37 @@ describe('services/sync-service', () => {
 
     // Silent background init must not throw
     await assert.doesNotReject(() => initEquipSync())
+    await assert.doesNotReject(() => initKaisouSync())
+
+    // Missing updated_at -> doSync returns null -> { success: false, error: 'Error during sync' }
+    global.fetch = async () => ({ ok: true, json: async () => ({}) })
+    const noUpdatedEquip = await manualEquipSync()
+    assert.deepEqual(noUpdatedEquip, { success: false, error: 'Error during sync' })
+    const noUpdatedKaisou = await manualKaisouSync()
+    assert.deepEqual(noUpdatedKaisou, { success: false, error: 'Error during sync' })
+
+    // Empty payload -> doSync returns null
+    global.fetch = async url => {
+      if (url.endsWith('/index.json')) {
+        return {
+          ok: true,
+          json: async () => ({
+            updated_at: '2026-10-01T00:00:00Z',
+            equip_count: 1,
+            ship_entry_count: 1,
+            kaisou_count: 1,
+          }),
+        }
+      }
+      return { ok: true, json: async () => ({}) }
+    }
+    assert.deepEqual(await manualEquipSync(), { success: false, error: 'Error during sync' })
+    assert.deepEqual(await manualKaisouSync(), { success: false, error: 'Error during sync' })
+
+    // Network error throw (with and without message)
+    global.fetch = async () => { throw new Error('offline') }
+    assert.deepEqual(await manualEquipSync(), { success: false, error: 'offline' })
+    global.fetch = async () => { throw {} }
+    assert.deepEqual(await manualKaisouSync(), { success: false, error: 'Network error' })
   })
 })
