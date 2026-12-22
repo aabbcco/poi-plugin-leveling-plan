@@ -30,9 +30,13 @@ import {
   getShipFullRemodelTree,
   addCost,
   emptyCost,
+  hasAnyCost as hasAnyRemodelCost,
+  isKaisouSchemaSupported,
+  normalizeEquipLevel,
 } from './kaisou-cost'
 
 const EMPTY_FLEETS = []
+const EMPTY_OBJECT = {}
 
 // ============ 1. 基础数据 Selectors ============
 
@@ -274,9 +278,78 @@ export const equipShipsDataSelector = createSelector(
   config => _.get(config, `${PLUGIN_KEY}.equipShipsData`, null)
 )
 
+export const IS_CONSUMABLE_EQUIP = (equip, isEquipped) => (
+  Boolean(equip && !isEquipped && Number(equip.api_locked) !== 1)
+)
+
+// 第一级：所有已装备在舰娘身上的装备实例 ID 签名（数值升序，确定性稳定）
+export const equippedSignatureSelector = createSelector(
+  [ourShipsSelector],
+  ships => {
+    const ids = new Set()
+    Object.values(ships || {}).forEach(ship => {
+      if (!ship) return
+      if (Array.isArray(ship.api_slot)) {
+        ship.api_slot.forEach(rawId => {
+          const id = Number(rawId)
+          if (Number.isInteger(id) && id > 0) ids.add(id)
+        })
+      }
+      const exId = Number(ship.api_slot_ex)
+      if (Number.isInteger(exId) && exId > 0) ids.add(exId)
+    })
+    return Array.from(ids).sort((a, b) => a - b).join(',')
+  }
+)
+
+// 第二级：装备库存投影（依赖 info.equips 引用与装备槽签名，避免 HP/EXP 变化触发重算）
+// 切勿加入 remodelCostsSummarySelector / dockRemodelableShipsSelector 的依赖数组
+export const equipInventorySelector = createSelector(
+  [state => _.get(state, 'info.equips', null), equippedSignatureSelector],
+  (equips, sig) => {
+    if (!equips || typeof equips !== 'object') return EMPTY_OBJECT
+
+    const equippedSet = new Set()
+    if (sig) {
+      sig.split(',').forEach(part => {
+        const id = Number(part)
+        if (Number.isInteger(id) && id > 0) equippedSet.add(id)
+      })
+    }
+
+    const inventory = {}
+    Object.entries(equips).forEach(([key, equip]) => {
+      if (!equip || typeof equip !== 'object') return
+      const masterId = Number(equip.api_slotitem_id)
+      if (!Number.isInteger(masterId) || masterId <= 0) return
+
+      const rawInstanceId = equip.api_id !== undefined && equip.api_id !== null ? equip.api_id : key
+      const instanceId = Number(rawInstanceId)
+      const isEquipped = Number.isInteger(instanceId) && instanceId > 0 && equippedSet.has(instanceId)
+      const isLocked = Number(equip.api_locked) === 1
+
+      if (!inventory[masterId]) {
+        inventory[masterId] = { levels: [], equippedCount: 0, lockedCount: 0 }
+      }
+      const bucket = inventory[masterId]
+      if (isEquipped) bucket.equippedCount += 1
+      if (isLocked) bucket.lockedCount += 1
+      if (IS_CONSUMABLE_EQUIP(equip, isEquipped)) {
+        bucket.levels.push(normalizeEquipLevel(equip.api_level))
+      }
+    })
+
+    return inventory
+  }
+)
+
 export const kaisouMaterialsSelector = createSelector(
   [state => state.config],
-  config => _.get(config, `${PLUGIN_KEY}.kaisouMaterials`, null)
+  config => {
+    const meta = _.get(config, `${PLUGIN_KEY}.kaisouMeta`, {})
+    if (!isKaisouSchemaSupported(meta)) return null
+    return _.get(config, `${PLUGIN_KEY}.kaisouMaterials`, null)
+  }
 )
 
 // 进行中计划的改造消耗汇总（资源变动时不重算改造链）
@@ -301,11 +374,7 @@ export const remodelCostsSummarySelector = createSelector(
     }).filter(pc => pc.steps.length > 0)
 
     const totalCost = planCosts.reduce((acc, pc) => addCost(acc, pc.totalCost), emptyCost())
-    const hasAnyCost = (
-      totalCost.ammo > 0 ||
-      totalCost.steel > 0 ||
-      Object.keys(totalCost.consumable).length > 0
-    )
+    const hasAnyCost = hasAnyRemodelCost(totalCost)
 
     return { planCosts, totalCost, hasAnyCost }
   }

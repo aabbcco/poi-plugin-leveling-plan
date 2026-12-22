@@ -295,6 +295,42 @@ describe('services/sync-service', () => {
     assert.equal(kaisouRes.success, true)
     assert.equal(kaisouRes.unchanged, false)
     assert.equal(window.config.get('plugin.poi-plugin-leveling-plan.kaisouMeta').kaisou_count, 300)
+    assert.equal(window.config.get('plugin.poi-plugin-leveling-plan.kaisouMeta').kaisou_schema, undefined)
+
+    // Upgrading remote index.json to kaisou_schema: 2 with same updated_at & kaisou_count must trigger re-download
+    global.fetch = async url => {
+      fetchedUrls.push(url)
+      if (url.endsWith('/index.json')) {
+        return {
+          ok: true,
+          json: async () => ({
+            updated_at: '2026-09-20T00:00:00Z',
+            equip_count: 120,
+            ship_entry_count: 450,
+            kaisou_count: 300,
+            kaisou_schema: 2,
+          }),
+        }
+      }
+      if (url.endsWith('/kaisou_materials.json')) {
+        return { ok: true, json: async () => ({ 11: { ammo: 120, steel: 100, consumable: [], equipment: [] } }) }
+      }
+      return { ok: false, status: 404 }
+    }
+    fetchedUrls.length = 0
+    const upgradedRes = await manualKaisouSync()
+    assert.equal(upgradedRes.success, true)
+    assert.equal(upgradedRes.unchanged, false)
+    assert.equal(window.config.get('plugin.poi-plugin-leveling-plan.kaisouMeta').kaisou_schema, 2)
+    assert.equal(window.config.get('plugin.poi-plugin-leveling-plan.kaisouMaterials')[11].ammo, 120)
+    assert.equal(fetchedUrls.length, 2)
+
+    // Once kaisou_schema matches, subsequent sync is unchanged
+    fetchedUrls.length = 0
+    const sameSchemaRes = await manualKaisouSync()
+    assert.equal(sameSchemaRes.success, true)
+    assert.equal(sameSchemaRes.unchanged, true)
+    assert.equal(fetchedUrls.length, 1)
   })
 
   it('deduplicates concurrent index.json fetches on parallel startup init', async () => {
@@ -373,5 +409,73 @@ describe('services/sync-service', () => {
     assert.deepEqual(await manualEquipSync(), { success: false, error: 'offline' })
     global.fetch = async () => { throw {} }
     assert.deepEqual(await manualKaisouSync(), { success: false, error: 'Network error' })
+  })
+
+  it('orders config writes safely on kaisou schema upgrade/downgrade and handles null cachedMeta', async () => {
+    const META_KEY = 'plugin.poi-plugin-leveling-plan.kaisouMeta'
+    const DATA_KEY = 'plugin.poi-plugin-leveling-plan.kaisouMaterials'
+    const writeLog = []
+    const origSet = window.config.set
+    window.config.set = (key, value) => {
+      writeLog.push(key)
+      return origSet.call(window.config, key, value)
+    }
+
+    const mockFetchWithMeta = (meta, payload) => {
+      global.fetch = async url => {
+        if (url.endsWith('/index.json')) return { ok: true, json: async () => meta }
+        if (url.endsWith('/kaisou_materials.json')) return { ok: true, json: async () => payload }
+        return { ok: false, status: 404 }
+      }
+    }
+
+    try {
+      const { manualKaisouSync, initKaisouSync } = loadDist('services/sync-service')
+
+      // cachedMeta === null must not throw and should write data before meta on upgrade to schema 2
+      window.config.set(META_KEY, null)
+      writeLog.length = 0
+      mockFetchWithMeta(
+        { updated_at: '2026-12-21T00:00:00Z', kaisou_count: 1, kaisou_schema: 2 },
+        { 488: { ammo: 610, steel: 550, consumable: [[104, 3]], equipment: [[129, 1, 10]] } }
+      )
+      const upRes = await manualKaisouSync()
+      assert.equal(upRes.success, true)
+      assert.equal(upRes.unchanged, false)
+      assert.deepEqual(writeLog, [DATA_KEY, META_KEY])
+
+      // Schema downgrade 2 -> 1 must write meta before data to close gate first
+      writeLog.length = 0
+      mockFetchWithMeta(
+        { updated_at: '2026-12-22T00:00:00Z', kaisou_count: 1, kaisou_schema: 1 },
+        { 488: { ammo: 1, steel: 1, consumable: [], equipment: [] } }
+      )
+      const downRes1 = await manualKaisouSync()
+      assert.equal(downRes1.success, true)
+      assert.deepEqual(writeLog, [META_KEY, DATA_KEY])
+
+      // Missing kaisou_schema after being on schema 2 also writes meta before data
+      window.config.set(META_KEY, { updated_at: '2026-12-21T00:00:00Z', kaisou_count: 1, kaisou_schema: 2 })
+      writeLog.length = 0
+      mockFetchWithMeta(
+        { updated_at: '2026-12-23T00:00:00Z', kaisou_count: 1 },
+        { 488: { ammo: 2, steel: 2, consumable: [], equipment: [] } }
+      )
+      await initKaisouSync()
+      assert.deepEqual(writeLog, [META_KEY, DATA_KEY])
+
+      // Non-finite 'Infinity' schema fails finite >= 2 check and writes meta before data
+      window.config.set(META_KEY, { updated_at: '2026-12-21T00:00:00Z', kaisou_count: 1, kaisou_schema: 2 })
+      writeLog.length = 0
+      mockFetchWithMeta(
+        { updated_at: '2026-12-24T00:00:00Z', kaisou_count: 1, kaisou_schema: 'Infinity' },
+        { 488: { ammo: 3, steel: 3, consumable: [], equipment: [] } }
+      )
+      const downResInf = await manualKaisouSync()
+      assert.equal(downResInf.success, true)
+      assert.deepEqual(writeLog, [META_KEY, DATA_KEY])
+    } finally {
+      window.config.set = origSet
+    }
   })
 })

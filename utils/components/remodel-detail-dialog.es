@@ -36,6 +36,8 @@ class RemodelDetailDialog extends Component {
     onQuickAddPlan: PropTypes.func,
     resources: PropTypes.array,
     useitems: PropTypes.object,
+    equips: PropTypes.object,
+    $equips: PropTypes.object,
     showShipAvatar: PropTypes.bool,
   }
 
@@ -146,7 +148,7 @@ class RemodelDetailDialog extends Component {
   }
 
   renderStepRow(ship, step, index) {
-    const { resources, useitems, onQuickAddPlan } = this.props
+    const { resources, useitems, equips = {}, $equips = {}, onQuickAddPlan } = this.props
     const highlightedToId = this.getHighlightedToId()
     const canAddPlan = !step.isReady && step.level > ship.currentLv
     const requiredExp = canAddPlan
@@ -185,7 +187,14 @@ class RemodelDetailDialog extends Component {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <RemodelCostDisplay cost={step.stepCost} resources={resources} useitems={useitems} />
+          <RemodelCostDisplay
+            cost={step.stepCost}
+            resources={resources}
+            useitems={useitems}
+            equips={equips}
+            $equips={$equips}
+            scope="detail"
+          />
           {canAddPlan && onQuickAddPlan && (
             <Button
               size="small"
@@ -202,7 +211,15 @@ class RemodelDetailDialog extends Component {
   }
 
   render() {
-    const { ship, onClose, resources, useitems, showShipAvatar = true } = this.props
+    const {
+      ship,
+      onClose,
+      resources,
+      useitems,
+      equips = {},
+      $equips = {},
+      showShipAvatar = true,
+    } = this.props
     if (!ship) {
       return null
     }
@@ -214,7 +231,7 @@ class RemodelDetailDialog extends Component {
     const showCycleSection = (ship.status === 'convertible' || ship.isInCycle) && extraCycleSteps.length > 0
     const showRemainingTotal = remainingSteps.length > 0 && hasRemodelCost(ship.remainingTotalCost)
     const summaryItems = showRemainingTotal
-      ? buildCostSummaryItems(ship.remainingTotalCost, resources, useitems)
+      ? buildCostSummaryItems(ship.remainingTotalCost, resources, useitems, equips, $equips, 'aggregate')
       : []
     const fleetLabelKey = FLEET_LABEL_KEYS[ship.fleetIndex]
 

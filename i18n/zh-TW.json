@@ -106,7 +106,7 @@
   "Not in Plan": "未計劃",
   "Basic Resources Only": "僅普通資源",
   "Needs Blueprint": "需設計圖",
-  "Needs Rare Materials": "需稀有道具",
+  "Needs Rare Materials / Equipment": "需稀有道具/裝備",
   "Auxiliary": "輔助/其他",
   "Ship Type Categories": "艦種大類",
   "Reset Filters": "重設篩選",
@@ -212,5 +212,14 @@
   "Unrecognized import format": "無法識別的匯入格式",
   "Unsupported export format version": "不支援的匯出格式版本",
   "View Details": "查看詳情",
-  "Waiting for dock data": "等待船塢數據"
+  "Waiting for dock data": "等待船塢數據",
+  "★max": "★max",
+  "Equipment consumed by this plan": "本計劃沿途改裝將消耗裝備",
+  "Planned remodel will consume the following equipment": "達成該目標需完成沿途改裝，預計消耗以下裝備",
+  "The plugin will NOT consume equipment automatically": "插件不會自動消耗裝備",
+  "Inventory may lag after consumption": "改裝消耗後，庫存可能延遲到下次母港同步",
+  "Shared inventory across plans": "多計劃共享同一庫存，全域缺口以合計口徑為準",
+  "Equipped (excluded)": "已裝備（未計入）",
+  "Locked (excluded)": "已鎖定（未計入）",
+  "Equipment shortage for next remodel": "下一步改裝所需裝備不足"
 }

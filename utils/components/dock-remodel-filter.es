@@ -36,7 +36,7 @@ const MATERIAL_OPTIONS = [
   { key: 'all', label: 'All' },
   { key: 'basic', label: 'Basic Resources Only' },
   { key: 'blueprint', label: 'Needs Blueprint' },
-  { key: 'rare', label: 'Needs Rare Materials' },
+  { key: 'rare', label: 'Needs Rare Materials / Equipment' },
 ]
 
 const getArrayInclusion = (selectedIds, subIds) => (

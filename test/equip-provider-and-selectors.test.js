@@ -27,6 +27,9 @@ const {
   equipSyncMetaSelector,
   kaisouSyncMetaSelector,
   kaisouMaterialsSelector,
+  equippedSignatureSelector,
+  equipInventorySelector,
+  IS_CONSUMABLE_EQUIP,
   $shipTypesSelector,
   fleetIdByShipSelector,
   activePlanShipIdMapSelector,
@@ -208,7 +211,7 @@ describe('selectors', () => {
             stats: {},
             equipSyncMeta: { updated_at: '2026-01-01T00:00:00Z', equip_count: 1 },
             equipShipsData: { 202: [{ name: '吹雪改二', level: 70 }] },
-            kaisouMeta: { updated_at: '2026-01-01T00:00:00Z', kaisou_count: 1 },
+            kaisouMeta: { updated_at: '2026-01-01T00:00:00Z', kaisou_count: 1, kaisou_schema: 2 },
             kaisouMaterials: { 201: { ammo: 555, steel: 666, consumable: [], equipment: [] } },
           },
         },
@@ -639,5 +642,194 @@ describe('selectors', () => {
     assert.equal(farmDetails[0].id, 'pLegacyFarm')
     assert.equal(farmDetails[0].displayTitle, '吹雪 → Lv.70')
     assert.equal(farmDetails[0].targets.length, 1)
+  })
+
+  it('gates kaisouMaterialsSelector on kaisou_schema >= 2', () => {
+    const base = makeState()
+    assert.ok(kaisouMaterialsSelector(base) !== null)
+
+    const cases = [
+      undefined,
+      {},
+      { updated_at: '2026-01-01T00:00:00Z', kaisou_count: 1 },
+      { updated_at: '2026-01-01T00:00:00Z', kaisou_count: 1, kaisou_schema: 0 },
+      { updated_at: '2026-01-01T00:00:00Z', kaisou_count: 1, kaisou_schema: 1 },
+      { updated_at: '2026-01-01T00:00:00Z', kaisou_count: 1, kaisou_schema: 1.9 },
+      { updated_at: '2026-01-01T00:00:00Z', kaisou_count: 1, kaisou_schema: 'bad' },
+      { updated_at: '2026-01-01T00:00:00Z', kaisou_count: 1, kaisou_schema: '' },
+      { updated_at: '2026-01-01T00:00:00Z', kaisou_count: 1, kaisou_schema: null },
+      { updated_at: '2026-01-01T00:00:00Z', kaisou_count: 1, kaisou_schema: NaN },
+      { updated_at: '2026-01-01T00:00:00Z', kaisou_count: 1, kaisou_schema: Infinity },
+      { updated_at: '2026-01-01T00:00:00Z', kaisou_count: 1, kaisou_schema: 'Infinity' },
+      { updated_at: '2026-01-01T00:00:00Z', kaisou_count: 1, kaisou_schema: -Infinity },
+    ]
+    cases.forEach(meta => {
+      const s = makeState()
+      if (meta === undefined) {
+        delete s.config.plugin['poi-plugin-leveling-plan'].kaisouMeta
+      } else {
+        s.config.plugin['poi-plugin-leveling-plan'].kaisouMeta = meta
+      }
+      assert.equal(kaisouMaterialsSelector(s), null)
+    })
+
+    // Numeric string '2' passes gate
+    const strSchemaState = makeState()
+    strSchemaState.config.plugin['poi-plugin-leveling-plan'].kaisouMeta.kaisou_schema = '2'
+    assert.ok(kaisouMaterialsSelector(strSchemaState) !== null)
+
+    // Missing config entirely
+    assert.equal(kaisouMaterialsSelector({}), null)
+  })
+
+  it('projects equipInventorySelector with two-level memoization and conservative consumable predicate', () => {
+    const state1 = makeState({
+      info: {
+        ships: {
+          2: { api_id: 2, api_ship_id: 11, api_lv: 10, api_hp: [10, 15], api_slot: [20, 5, -1, 0], api_slot_ex: 100 },
+          1: { api_id: 1, api_ship_id: 12, api_lv: 10, api_slot: [5, 3], api_slot_ex: -1 },
+        },
+        equips: {
+          3: { api_id: 3, api_slotitem_id: 129, api_level: 10, api_locked: 1 }, // equipped + locked
+          5: { api_id: 5, api_slotitem_id: 129, api_level: 4, api_locked: 0 }, // equipped only
+          20: { api_id: 20, api_slotitem_id: 129, api_level: '10', api_locked: 0 }, // equipped (string level)
+          100: { api_id: 100, api_slotitem_id: 129, api_level: 8, api_locked: 0 }, // ex-slot equipped
+          201: { api_id: 201, api_slotitem_id: 129, api_level: 10, api_locked: 1 }, // locked only
+          202: { api_id: 202, api_slotitem_id: 129, api_level: '10', api_locked: 0 }, // consumable!
+          203: { api_id: 203, api_slotitem_id: 129, api_level: undefined, api_locked: 0 }, // consumable -> level 0
+          204: { api_id: 204, api_slotitem_id: 0, api_level: 5, api_locked: 0 }, // invalid masterId
+          205: null,
+        },
+      },
+    })
+
+    assert.equal(IS_CONSUMABLE_EQUIP({ api_locked: 0 }, false), true)
+    assert.equal(IS_CONSUMABLE_EQUIP({ api_locked: 1 }, false), false)
+    assert.equal(IS_CONSUMABLE_EQUIP({ api_locked: '1' }, false), false)
+    assert.equal(IS_CONSUMABLE_EQUIP({ api_locked: 0 }, true), false)
+    assert.equal(equippedSignatureSelector(state1), '3,5,20,100')
+
+    const inv1 = equipInventorySelector(state1)
+    assert.deepEqual(inv1, {
+      129: {
+        levels: [10, 0],
+        equippedCount: 4,
+        lockedCount: 2,
+      },
+    })
+
+    // Deterministic signature sorting even when ship object key order changes
+    const reorderedShipsState = {
+      ...state1,
+      info: {
+        ...state1.info,
+        ships: {
+          1: { api_id: 1, api_ship_id: 12, api_lv: 10, api_slot: [5, 3], api_slot_ex: -1 },
+          2: { api_id: 2, api_ship_id: 11, api_lv: 10, api_hp: [15, 15], api_slot: [20, 5, -1, 0], api_slot_ex: 100 },
+        },
+      },
+    }
+    assert.equal(equippedSignatureSelector(reorderedShipsState), '3,5,20,100')
+    assert.strictEqual(equipInventorySelector(reorderedShipsState), inv1)
+
+    // Changing ship equipped slots invalidates inventory immediately
+    const movedEquipState = {
+      ...state1,
+      info: {
+        ...state1.info,
+        ships: {
+          ...state1.info.ships,
+          1: { api_id: 1, api_ship_id: 12, api_lv: 10, api_slot: [5], api_slot_ex: -1 },
+        },
+      },
+    }
+    const inv2 = equipInventorySelector(movedEquipState)
+    assert.notStrictEqual(inv2, inv1)
+    assert.equal(inv2[129].equippedCount, 3)
+
+    // Missing info.ships / info.equips degrades safely and keeps stable EMPTY_OBJECT ref even when sig changes
+    const missingRefA = equipInventorySelector({ info: { ships: { 1: { api_id: 1, api_slot: [5] } } } })
+    const missingRefB = equipInventorySelector({ info: { ships: { 1: { api_id: 1, api_slot: [5, 10] } } } })
+    assert.deepEqual(missingRefA, {})
+    assert.strictEqual(missingRefA, missingRefB)
+    assert.strictEqual(equipInventorySelector({}), missingRefA)
+
+    // api_id fallback to object key & explicit equipped + locked overlap counting
+    const keyFallbackInv = equipInventorySelector({
+      info: {
+        ships: {
+          1: { api_id: 1, api_slot: [77], api_slot_ex: 88 },
+        },
+        equips: {
+          77: { api_slotitem_id: 30, api_level: 6, api_locked: 1 }, // missing api_id -> key '77', equipped + locked
+          88: { api_id: null, api_slotitem_id: 30, api_level: 4, api_locked: 0 }, // null api_id -> key '88', ex-slot equipped
+          89: { api_slotitem_id: 30, api_level: 2, api_locked: 0 }, // consumable
+        },
+      },
+    })
+    assert.deepEqual(keyFallbackInv, {
+      30: {
+        levels: [2],
+        equippedCount: 2,
+        lockedCount: 1,
+      },
+    })
+  })
+
+  it('tracks equipment-only edges in remodelCostsSummarySelector and dockRemodelableShipsSelector without adding info.equips dependency', () => {
+    const state1 = makeState()
+    state1.config.plugin['poi-plugin-leveling-plan'].plans = {
+      pEquip1: {
+        id: 'pEquip1',
+        type: 'normal',
+        shipId: 1001,
+        shipMasterId: 201,
+        startLevel: 30,
+        targetLevel: 70,
+        maps: ['74'],
+        completed: false,
+        createdAt: 10,
+      },
+      pEquip2: {
+        id: 'pEquip2',
+        type: 'normal',
+        shipId: 1002,
+        shipMasterId: 11,
+        startLevel: 10,
+        targetLevel: 20,
+        maps: ['74'],
+        completed: false,
+        createdAt: 20,
+      },
+    }
+    state1.config.plugin['poi-plugin-leveling-plan'].kaisouMaterials = {
+      11: { ammo: 0, steel: 0, consumable: [], equipment: [[129, 1, 10]] },
+      201: { ammo: 0, steel: 0, consumable: [], equipment: [[129, 1, 4]] },
+    }
+
+    const summary1 = remodelCostsSummarySelector(state1)
+    assert.equal(summary1.hasAnyCost, true)
+    assert.deepEqual(summary1.totalCost.equipment, [
+      { id: 129, count: 1, stars: 10 },
+      { id: 129, count: 1, stars: 4 },
+    ])
+
+    const dock1 = dockRemodelableShipsSelector(state1)
+    const fubuki = dock1.find(s => s.shipId === 1002)
+    assert.equal(fubuki.hasAnyRareMaterial, true)
+    assert.equal(fubuki.status, 'upcoming')
+
+    // Changing info.equips must NOT invalidate either memoized selector
+    const stateWithEquips = {
+      ...state1,
+      info: {
+        ...state1.info,
+        equips: {
+          1: { api_id: 1, api_slotitem_id: 129, api_level: 10, api_locked: 0 },
+        },
+      },
+    }
+    assert.strictEqual(remodelCostsSummarySelector(stateWithEquips), summary1)
+    assert.strictEqual(dockRemodelableShipsSelector(stateWithEquips), dock1)
   })
 })

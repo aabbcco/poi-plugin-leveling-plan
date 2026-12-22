@@ -1,3 +1,5 @@
+import { isKaisouSchemaSupported } from '../utils/kaisou-cost'
+
 const PAGES_BASE = 'https://aabbcco.github.io/poi-equip-ships-data'
 const CONFIG_KEY = 'plugin.poi-plugin-leveling-plan'
 
@@ -26,12 +28,20 @@ async function doSync({ metaSuffix, dataSuffix, dataFile, metaFields, compareFie
   const dataKey = `${CONFIG_KEY}.${dataSuffix}`
   const meta = await fetchMeta()
   if (!meta || !meta.updated_at) return null
-  const cachedMeta = window.config.get(metaKey, {})
+  const cachedMeta = window.config.get(metaKey, {}) || {}
   if (compareFields.every(f => meta[f] === cachedMeta[f])) return { unchanged: true, meta }
   const data = await fetchJSON(`${PAGES_BASE}/${dataFile}`)
   if (!data || Object.keys(data).length === 0) return null
-  window.config.set(dataKey, data)
-  window.config.set(metaKey, metaFields.reduce((o, f) => { o[f] = meta[f]; return o }, { updated_at: meta.updated_at }))
+  const nextMeta = metaFields.reduce((o, f) => { o[f] = meta[f]; return o }, { updated_at: meta.updated_at })
+  const isSchemaDowngrade = metaFields.includes('kaisou_schema') && !isKaisouSchemaSupported(meta)
+  if (isSchemaDowngrade) {
+    // Close schema gate before overwriting data so selectors never expose incompatible payload
+    window.config.set(metaKey, nextMeta)
+    window.config.set(dataKey, data)
+  } else {
+    window.config.set(dataKey, data)
+    window.config.set(metaKey, nextMeta)
+  }
   return { unchanged: false, meta }
 }
 
@@ -47,8 +57,8 @@ const KAISOU_CFG = {
   metaSuffix: 'kaisouMeta',
   dataSuffix: 'kaisouMaterials',
   dataFile: 'kaisou_materials.json',
-  metaFields: ['kaisou_count'],
-  compareFields: ['updated_at', 'kaisou_count'],
+  metaFields: ['kaisou_count', 'kaisou_schema'],
+  compareFields: ['updated_at', 'kaisou_count', 'kaisou_schema'],
 }
 
 export async function initEquipSync() {

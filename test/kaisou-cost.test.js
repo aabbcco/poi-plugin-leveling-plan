@@ -8,6 +8,14 @@ const {
   RESOURCE_INDEX,
   BLUEPRINT_ITEM_ID,
   RARE_CONSUMABLE_IDS,
+  LEGACY_CONSUMABLE_ALIASES,
+  MAX_EQUIP_STARS,
+  KAISOU_SCHEMA_VERSION,
+  isKaisouSchemaSupported,
+  normalizeEquipLevel,
+  normalizeEquipEntry,
+  hasEquipmentInCost,
+  hasAnyCost,
   hasRareMaterialInCost,
   hasBlueprintInCost,
   emptyCost,
@@ -21,6 +29,7 @@ const {
   getShipRemodelCost,
   getShipFullRemodelTree,
   calcShortage,
+  calcEquipShortageGroup,
   calcAllShortages,
 } = loadDist('utils/kaisou-cost')
 const { MAX_LEVEL } = loadDist('utils/constants')
@@ -256,22 +265,68 @@ describe('kaisou-cost: remodel cost calculation & shortages', () => {
     })
   })
 
-  it('prefers passed remoteMaterials over bundled data and falls back cleanly', () => {
-    const override = { 11: { ammo: 777, steel: 888, consumable: [[58, 3]], equipment: [] } }
-    assert.equal(getShipMaterials(11, override).ammo, 777)
-    // Falls back to bundled kaisou_materials.json when key missing in remote
-    assert.ok(getShipMaterials(1, override) !== null)
-    // Also reads from window.config when remoteMaterials omitted
-    window.config.set('plugin.poi-plugin-leveling-plan.kaisouMaterials', override)
-    assert.equal(getShipMaterials(11).ammo, 777)
-    // Passing null explicitly skips window.config and uses bundled data
-    assert.equal(getShipMaterials(11, null).ammo, 100)
+  it('prefers passed remoteMaterials over bundled data without direct window.config reads', () => {
+    const { mockModule, resetMocks } = require('./test-helper')
+    mockModule('views/utils/selectors', {
+      constSelector: state => state.const || {},
+      shipsSelector: state => state.info?.ships || {},
+    })
+    const { kaisouMaterialsSelector } = loadDist('utils/selectors', { fresh: true })
+    try {
+      const override = { 11: { ammo: 777, steel: 888, consumable: [[58, 3]], equipment: [] } }
+      assert.equal(getShipMaterials(11, override).ammo, 777)
+      // Falls back to bundled kaisou_materials.json when key missing in remote
+      assert.ok(getShipMaterials(1, override) !== null)
+      // No longer reads window.config directly when remoteMaterials omitted
+      window.config.set('plugin.poi-plugin-leveling-plan.kaisouMaterials', override)
+      assert.equal(getShipMaterials(11).ammo, 100)
+      // Selector blocks remote data without kaisou_schema >= 2
+      const gatedOut = kaisouMaterialsSelector({
+        config: {
+          plugin: {
+            'poi-plugin-leveling-plan': {
+              kaisouMeta: { updated_at: '2026-12-21T00:00:00Z', kaisou_count: 1 },
+              kaisouMaterials: override,
+            },
+          },
+        },
+      })
+      assert.equal(gatedOut, null)
+      assert.equal(getShipMaterials(11, gatedOut).ammo, 100)
+      // Passing selector result with kaisou_schema: 2 enables remote override
+      const gatedIn = kaisouMaterialsSelector({
+        config: {
+          plugin: {
+            'poi-plugin-leveling-plan': {
+              kaisouMeta: { updated_at: '2026-12-21T00:00:00Z', kaisou_count: 1, kaisou_schema: 2 },
+              kaisouMaterials: override,
+            },
+          },
+        },
+      })
+      assert.equal(getShipMaterials(11, gatedIn).ammo, 777)
+      // Passing null explicitly uses bundled data
+      assert.equal(getShipMaterials(11, null).ammo, 100)
+    } finally {
+      resetMocks()
+    }
   })
 
   it('parses materials, sums costs, and computes resource/useitem/equipment shortages', () => {
     assert.deepEqual(parseShipMaterials(null), emptyCost())
-    const c1 = parseShipMaterials({ ammo: 500, steel: 1000, consumable: [[58, 1], [3, 20], [1, 3], [4, 2]], equipment: [[42, 1]] })
-    const c2 = parseShipMaterials({ ammo: 200, steel: 300, consumable: [[58, 2], [2, 10]], equipment: [[42, 2]] })
+    assert.deepEqual(emptyCost().equipment, [])
+    const c1 = parseShipMaterials({
+      ammo: 500,
+      steel: 1000,
+      consumable: [[58, 1], [3, 20], [1, 3], [4, 2]],
+      equipment: [[129, 1, 10], [30, 1, 4], [42, 1]],
+    })
+    const c2 = parseShipMaterials({
+      ammo: 200,
+      steel: 300,
+      consumable: [[58, 2], [2, 10]],
+      equipment: [[42, 2], [30, 1, 4]],
+    })
     const total = addCost(c1, c2)
     assert.equal(total.ammo, 700)
     assert.equal(total.steel, 1300)
@@ -280,7 +335,11 @@ describe('kaisou-cost: remodel cost calculation & shortages', () => {
     assert.equal(total.consumable['2'], 10)
     assert.equal(total.consumable['1'], 3)
     assert.equal(total.consumable['4'], 2)
-    assert.equal(total.equipment['42'], 3)
+    assert.deepEqual(total.equipment, [
+      { id: 30, count: 2, stars: 4 },
+      { id: 42, count: 3, stars: 0 },
+      { id: 129, count: 1, stars: 10 },
+    ])
 
     const resources = []
     resources[RESOURCE_INDEX.ammo] = 600
@@ -294,7 +353,11 @@ describe('kaisou-cost: remodel cost calculation & shortages', () => {
       total,
       resources,
       { 58: { api_count: 1 } },
-      { 42: [{}, {}] }
+      {
+        42: { levels: [0, 0] },
+        30: { levels: [10, 4] },
+        129: { levels: [9] },
+      }
     )
     assert.deepEqual(shortages.ammo, calcShortage(700, 600))
     assert.equal(shortages.ammo.gap, 100)
@@ -305,12 +368,275 @@ describe('kaisou-cost: remodel cost calculation & shortages', () => {
     assert.equal(shortages.consumable['4'].gap, 0)
     assert.equal(shortages.consumable['58'].gap, 2)
     assert.equal(shortages.consumable['3'].gap, 5)
-    assert.equal(shortages.equipment['42'].gap, 1)
+    assert.equal(shortages.equipment['42'].gapTotal, 1)
+    assert.equal(shortages.equipment['30'].gapTotal, 0)
+    assert.equal(shortages.equipment['129'].gapTotal, 1)
 
     // Non-array resources degrades safely
     const noResShortages = calcAllShortages(total, null, {}, {})
     assert.equal(noResShortages.ammo.available, 0)
     assert.equal(noResShortages.ammo.gap, 700)
+    assert.equal(noResShortages.equipment['42'].gapTotal, 3)
+
+    // Legacy object equipment field ({}) does not crash
+    assert.deepEqual(calcAllShortages({ ammo: 10, steel: 0, consumable: {}, equipment: {} }, [], {}, {}).equipment, {})
+  })
+
+  it('computes pooled greedy equipment shortages matching counterexamples and invariant', () => {
+    // Counterexample table from §4.1
+    const c1 = calcEquipShortageGroup([{ stars: 10, count: 1 }, { stars: 4, count: 1 }], { levels: [10] })
+    assert.equal(c1.gapTotal, 1)
+    assert.deepEqual(c1.rows, [
+      { stars: 10, required: 1, matched: 1, gap: 0 },
+      { stars: 4, required: 1, matched: 0, gap: 1 },
+    ])
+
+    const c2 = calcEquipShortageGroup([{ stars: 10, count: 2 }, { stars: 4, count: 2 }], { levels: [10, 10, 4] })
+    assert.equal(c2.gapTotal, 1)
+
+    const c3 = calcEquipShortageGroup([{ stars: 10, count: 1 }, { stars: 4, count: 2 }], { levels: [9, 9] })
+    assert.equal(c3.gapTotal, 1)
+    assert.deepEqual(c3.rows, [
+      { stars: 10, required: 1, matched: 0, gap: 1 },
+      { stars: 4, required: 2, matched: 2, gap: 0 },
+    ])
+
+    const c4 = calcEquipShortageGroup([{ stars: 10, count: 1 }, { stars: 4, count: 2 }], { levels: [10, 9] })
+    assert.equal(c4.gapTotal, 1)
+
+    const c5 = calcEquipShortageGroup([{ stars: 10, count: 1 }, { stars: 4, count: 2 }], null)
+    assert.equal(c5.gapTotal, 3)
+    assert.equal(c5.requiredTotal, 3)
+
+    const c6 = calcEquipShortageGroup([{ stars: 4, count: 1 }, { stars: 0, count: 1 }], { levels: [5, 0] })
+    assert.equal(c6.gapTotal, 0)
+
+    // Normalization: invalid/string/out-of-range api_level values
+    assert.equal(normalizeEquipLevel(undefined), 0)
+    assert.equal(normalizeEquipLevel('10'), 10)
+    assert.equal(normalizeEquipLevel('4'), 4)
+    assert.equal(normalizeEquipLevel(-1), 0)
+    assert.equal(normalizeEquipLevel(11), 0)
+    assert.equal(normalizeEquipLevel(NaN), 0)
+    assert.equal(normalizeEquipLevel(true), 0)
+    assert.equal(normalizeEquipLevel(''), 0)
+    assert.equal(normalizeEquipLevel('10px'), 0)
+
+    const normCheck = calcEquipShortageGroup([{ stars: 10, count: 1 }], { levels: [undefined, 'bad', 11, -2, NaN] })
+    assert.equal(normCheck.gapTotal, 1)
+    const strCheck = calcEquipShortageGroup([{ stars: 10, count: 1 }], { levels: ['10'] })
+    assert.equal(strCheck.gapTotal, 0)
+
+    // Immutability check
+    const rawDemand = [{ stars: 4, count: 1 }, { stars: 10, count: 1 }]
+    const rawLevels = [4, 10]
+    const rawInv = { levels: rawLevels }
+    calcEquipShortageGroup(rawDemand, rawInv)
+    assert.deepEqual(rawDemand, [{ stars: 4, count: 1 }, { stars: 10, count: 1 }])
+    assert.deepEqual(rawLevels, [4, 10])
+
+    // Isolated pools across different equipment IDs
+    const multiPool = calcAllShortages(
+      { ammo: 0, steel: 0, consumable: {}, equipment: [{ id: 30, count: 1, stars: 4 }, { id: 28, count: 1, stars: 4 }] },
+      [],
+      {},
+      { 30: { levels: [10, 10] } }
+    )
+    assert.equal(multiPool.equipment['30'].gapTotal, 0)
+    assert.equal(multiPool.equipment['28'].gapTotal, 1)
+
+    // Deterministic property test: sum(row.gap) === gapTotal === max_t max(0, R(>=t) - A(>=t))
+    let seed = 42
+    const nextRand = (max) => {
+      seed = (seed * 1664525 + 1013904223) >>> 0
+      return seed % max
+    }
+    for (let trial = 0; trial < 200; trial++) {
+      const demandLen = nextRand(6)
+      const invLen = nextRand(7)
+      const demand = []
+      for (let i = 0; i < demandLen; i++) {
+        demand.push({ stars: nextRand(11), count: 1 + nextRand(3) })
+      }
+      const levels = []
+      for (let i = 0; i < invLen; i++) {
+        levels.push(nextRand(11))
+      }
+      const res = calcEquipShortageGroup(demand, { levels })
+      const sumGaps = res.rows.reduce((s, r) => s + r.gap, 0)
+      assert.equal(sumGaps, res.gapTotal)
+
+      const thresholds = new Set([0, ...demand.map(d => d.stars)])
+      let theoreticalMax = 0
+      for (const t of thresholds) {
+        const reqAtLeast = demand.filter(d => d.stars >= t).reduce((s, d) => s + d.count, 0)
+        const availAtLeast = levels.filter(lv => lv >= t).length
+        theoreticalMax = Math.max(theoreticalMax, reqAtLeast - availAtLeast)
+      }
+      assert.equal(res.gapTotal, theoreticalMax, `trial ${trial} mismatch`)
+    }
+  })
+
+  it('handles legacy 899 alias deduplication and mixed/invalid equipment row parsing', () => {
+    assert.deepEqual(LEGACY_CONSUMABLE_ALIASES, { 899: 87 })
+
+    // Dual-emit (both equipment 87 and legacy consumable 899): real equipment wins, count NOT doubled
+    const dual = parseShipMaterials({
+      ammo: 100,
+      steel: 100,
+      consumable: [[58, 3], [899, 2]],
+      equipment: [[87, 2]],
+    })
+    assert.equal(dual.consumable['899'], undefined)
+    assert.equal(dual.consumable['58'], 3)
+    assert.deepEqual(dual.equipment, [{ id: 87, count: 2, stars: 0 }])
+
+    // Count conflict: real equipment row wins
+    const conflict = parseShipMaterials({
+      ammo: 100,
+      steel: 100,
+      consumable: [[899, 2]],
+      equipment: [[87, 3]],
+    })
+    assert.equal(conflict.consumable['899'], undefined)
+    assert.deepEqual(conflict.equipment, [{ id: 87, count: 3, stars: 0 }])
+
+    // Legacy-only (no equipment 87): converted to equipment 87 stars 0
+    const legacyOnly = parseShipMaterials({
+      ammo: 100,
+      steel: 100,
+      consumable: [[899, 2]],
+      equipment: [],
+    })
+    assert.equal(legacyOnly.consumable['899'], undefined)
+    assert.deepEqual(legacyOnly.equipment, [{ id: 87, count: 2, stars: 0 }])
+
+    // Mixed tuple, triple, object, duplicate (id, stars), and invalid rows
+    const input = {
+      ammo: 0,
+      steel: 0,
+      consumable: [[104, 3]],
+      equipment: [
+        [129, 1, 10],
+        { id: 129, count: 2, stars: 10 },
+        [30, 1],
+        [30, 1, 4],
+        [99, 0], // invalid count
+        [-1, 1], // invalid id
+        [87, 1, 11], // invalid stars
+        [87, 1, -1], // invalid stars
+        'bad',
+        null,
+      ],
+    }
+    const parsed = parseShipMaterials(input)
+    assert.deepEqual(parsed.equipment, [
+      { id: 30, count: 1, stars: 4 },
+      { id: 30, count: 1, stars: 0 },
+      { id: 129, count: 3, stars: 10 },
+    ])
+    // Input must not be mutated
+    assert.equal(input.consumable.length, 1)
+    assert.equal(input.equipment.length, 10)
+
+    // String numeric tuple/object fields are parsed; float/malformed rows skipped; bare 899 with invalid count ignored
+    const edgeParsed = parseShipMaterials({
+      ammo: 0,
+      steel: 0,
+      consumable: [[899, 0], [899, 'abc'], 'malformed', [58, 1]],
+      equipment: [
+        ['30', '2', '4'],
+        { id: '30', count: '1', stars: '10' },
+        [1.5, 1, 0],
+        [30, 1.5, 0],
+        [30, 1, 4.5],
+        [30, '1a', 0],
+        { id: 0, count: 1 },
+        { id: 30, count: 1, stars: 'abc' },
+      ],
+    })
+    assert.equal(edgeParsed.consumable['899'], undefined)
+    assert.equal(edgeParsed.consumable['58'], 1)
+    assert.deepEqual(edgeParsed.equipment, [
+      { id: 30, count: 1, stars: 10 },
+      { id: 30, count: 2, stars: 4 },
+    ])
+    assert.deepEqual(parseShipMaterials({}), emptyCost())
+    assert.deepEqual(parseShipMaterials({ consumable: 'bad', equipment: {} }), emptyCost())
+
+    // addCost handles null/undefined/legacy object equipment, sorts (id asc, stars desc), and never mutates inputs
+    const a = { ammo: 10, steel: 0, consumable: { 58: 1 }, equipment: [{ id: 129, count: 1, stars: 4 }, { id: 30, count: 1, stars: 0 }] }
+    const b = { ammo: 5, steel: 20, consumable: { 58: 2 }, equipment: [{ id: 30, count: 1, stars: 4 }, { id: 129, count: 2, stars: 4 }] }
+    const aSnap = JSON.parse(JSON.stringify(a))
+    const bSnap = JSON.parse(JSON.stringify(b))
+    const merged = addCost(a, b)
+    assert.deepEqual(merged.equipment, [
+      { id: 30, count: 1, stars: 4 },
+      { id: 30, count: 1, stars: 0 },
+      { id: 129, count: 3, stars: 4 },
+    ])
+    assert.deepEqual(a, aSnap)
+    assert.deepEqual(b, bSnap)
+    assert.deepEqual(addCost(null, undefined), emptyCost())
+    assert.deepEqual(addCost({ equipment: {} }, { equipment: [{ id: 87, count: 2 }] }).equipment, [
+      { id: 87, count: 2, stars: 0 },
+    ])
+  })
+
+  it('skips invalid demand stars while normalizing invalid inventory levels to 0', () => {
+    const groupRes = calcEquipShortageGroup(
+      [
+        { stars: 12, count: 1 },
+        { stars: -1, count: 1 },
+        { stars: 'abc', count: 1 },
+        { stars: 4.5, count: 1 },
+        { stars: NaN, count: 1 },
+        { stars: 4, count: 1 },
+        { stars: 0, count: 1 },
+        { stars: 0, required: 1 },
+      ],
+      { levels: [12, -1, 'abc', 4.5, NaN, null, undefined, '10px'] }
+    )
+    // All 8 invalid inventory levels normalize to 0 -> satisfy both stars=0 demands (2 total), NOT stars=4
+    assert.equal(groupRes.requiredTotal, 3)
+    assert.equal(groupRes.gapTotal, 1)
+    assert.deepEqual(groupRes.rows, [
+      { stars: 4, required: 1, matched: 0, gap: 1 },
+      { stars: 0, required: 2, matched: 2, gap: 0 },
+    ])
+
+    assert.deepEqual(calcEquipShortageGroup(null, { levels: [10] }), {
+      requiredTotal: 0,
+      gapTotal: 0,
+      rows: [],
+    })
+
+    const allRes = calcAllShortages(
+      {
+        ammo: 0,
+        steel: 0,
+        consumable: {},
+        equipment: [
+          { id: 129, count: 1, stars: 12 },
+          { id: 129, count: 1, stars: -1 },
+          { id: 129, count: 1, stars: 'abc' },
+          { id: 129, count: 1, stars: 4.5 },
+          { id: 30, count: 1, stars: 4 },
+          { id: 30, count: 1, stars: 0 },
+        ],
+      },
+      [],
+      {},
+      { 30: { levels: ['bad', 11, -3, NaN] } }
+    )
+    // Invalid-only equipment id 129 is omitted completely
+    assert.equal(allRes.equipment['129'], undefined)
+    assert.equal(allRes.equipment['30'].requiredTotal, 2)
+    assert.equal(allRes.equipment['30'].gapTotal, 1)
+    assert.deepEqual(allRes.equipment['30'].rows, [
+      { stars: 4, required: 1, matched: 0, gap: 1 },
+      { stars: 0, required: 1, matched: 1, gap: 0 },
+    ])
   })
 })
 
@@ -321,11 +647,59 @@ describe('kaisou-cost: getShipFullRemodelTree & rare material helpers', () => {
 
   it('detects blueprint and rare consumable IDs in parsed costs', () => {
     assert.equal(BLUEPRINT_ITEM_ID, 58)
-    assert.deepEqual(RARE_CONSUMABLE_IDS, [58, 65, 75, 77, 78, 94, 100, 899])
+    assert.deepEqual(RARE_CONSUMABLE_IDS, [58, 65, 75, 77, 78, 94, 100, 104])
 
     const basic = parseShipMaterials({ ammo: 100, steel: 100, consumable: [[3, 20], [2, 10]], equipment: [] })
     assert.equal(hasRareMaterialInCost(basic), false)
     assert.equal(hasBlueprintInCost(basic), false)
+    assert.equal(hasEquipmentInCost(basic), false)
+
+    const arsenalRes = parseShipMaterials({ ammo: 100, steel: 100, consumable: [[104, 2]], equipment: [] })
+    assert.equal(hasRareMaterialInCost(arsenalRes), true)
+    assert.equal(hasBlueprintInCost(arsenalRes), false)
+
+    const equipOnly = parseShipMaterials({ ammo: 0, steel: 0, consumable: [], equipment: [[129, 1, 10]] })
+    assert.equal(hasEquipmentInCost(equipOnly), true)
+    assert.equal(hasRareMaterialInCost(equipOnly), true)
+    assert.equal(hasBlueprintInCost(equipOnly), false)
+
+    assert.equal(MAX_EQUIP_STARS, 10)
+    assert.equal(KAISOU_SCHEMA_VERSION, 2)
+    assert.equal(isKaisouSchemaSupported({ kaisou_schema: 2 }), true)
+    assert.equal(isKaisouSchemaSupported({ kaisou_schema: '2' }), true)
+    assert.equal(isKaisouSchemaSupported({ kaisou_schema: 1 }), false)
+    assert.equal(isKaisouSchemaSupported({ kaisou_schema: Infinity }), false)
+    assert.equal(isKaisouSchemaSupported(null), false)
+
+    assert.deepEqual(normalizeEquipEntry([129, 1, 10]), { id: 129, count: 1, stars: 10 })
+    assert.deepEqual(normalizeEquipEntry({ id: '30', count: '2', stars: '4' }), { id: 30, count: 2, stars: 4 })
+    assert.equal(normalizeEquipEntry({ id: 129, count: 1, stars: 11 }), null)
+    assert.equal(normalizeEquipEntry({ id: 129, count: 1, stars: '' }), null)
+    assert.equal(normalizeEquipEntry({ id: 129, count: true, stars: 0 }), null)
+
+    assert.equal(hasAnyCost(null), false)
+    assert.equal(hasAnyCost(emptyCost()), false)
+    assert.equal(hasAnyCost({ ammo: 0, steel: 0, consumable: {}, equipment: [{ id: 129, count: 1, stars: 10 }] }), true)
+    assert.equal(hasAnyCost({ ammo: 0, steel: 0, consumable: {}, equipment: [{ id: 129, count: 1, stars: 11 }] }), false)
+
+    // hasEquipmentInCost uses normalizeEquipEntry so invalid id/count/stars all return false
+    const invalidEquipEntries = [
+      { id: 129, count: 0, stars: 10 },
+      { id: 0, count: 1, stars: 0 },
+      { id: 129, count: 1, stars: 11 },
+      { id: 129, count: 1, stars: -1 },
+      { id: 129, count: 1, stars: 'abc' },
+      { id: 129, count: 1, stars: 4.5 },
+      { id: 129, count: 1, stars: '' },
+      { id: 129, count: 1, stars: false },
+      { id: '1e2', count: 1, stars: 0 },
+      null,
+    ]
+    invalidEquipEntries.forEach(entry => {
+      assert.equal(hasEquipmentInCost({ equipment: [entry] }), false)
+    })
+    assert.equal(hasEquipmentInCost({ equipment: {} }), false)
+    assert.equal(hasEquipmentInCost(null), false)
 
     const blueprint = parseShipMaterials({ ammo: 380, steel: 270, consumable: [[58, 1], [3, 20]], equipment: [] })
     assert.equal(hasRareMaterialInCost(blueprint), true)

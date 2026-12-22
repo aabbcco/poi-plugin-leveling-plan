@@ -554,7 +554,7 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
 
     // Shared cost summary items builder handles ammo, steel, resource-backed materials (1..4), and useitems
     const items = buildCostSummaryItems(
-      { ammo: 100, steel: 200, consumable: { 3: 10, 58: 2 }, equipment: {} },
+      { ammo: 100, steel: 200, consumable: { 3: 10, 58: 2 }, equipment: [] },
       [0, 50, 300, 0, 0, 0, 5, 0],
       { 58: { api_count: 1 } },
     )
@@ -596,7 +596,7 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
       cycleStartIdx: -1,
       nodes: [
         { masterId: 11, name: '吹雪', role: 'current', remodelLvFromPrev: null, stepCostFromPrev: null },
-        { masterId: 201, name: '吹雪改', role: 'upcoming', remodelLvFromPrev: 20, stepCostFromPrev: { ammo: 100, steel: 100, consumable: {}, equipment: {} } },
+        { masterId: 201, name: '吹雪改', role: 'upcoming', remodelLvFromPrev: 20, stepCostFromPrev: { ammo: 100, steel: 100, consumable: {}, equipment: [] } },
       ],
       nextStep: {
         fromId: 11,
@@ -607,7 +607,7 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
         levelGap: 10,
         isReady: false,
         isReversible: false,
-        stepCost: { ammo: 100, steel: 100, consumable: {}, equipment: {} },
+        stepCost: { ammo: 100, steel: 100, consumable: {}, equipment: [] },
         hasRareMaterial: false,
         hasBlueprint: false,
       },
@@ -620,12 +620,12 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
         levelGap: 10,
         isReady: false,
         isReversible: false,
-        stepCost: { ammo: 100, steel: 100, consumable: {}, equipment: {} },
+        stepCost: { ammo: 100, steel: 100, consumable: {}, equipment: [] },
         hasRareMaterial: false,
         hasBlueprint: false,
       }],
       cycleSteps: [],
-      remainingTotalCost: { ammo: 100, steel: 100, consumable: {}, equipment: {} },
+      remainingTotalCost: { ammo: 100, steel: 100, consumable: {}, equipment: [] },
       readyStepsCount: 0,
       hasAnyRareMaterial: false,
       hasAnyBlueprint: false,
@@ -654,7 +654,7 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
         levelGap: 0,
         isReady: true,
         isReversible: false,
-        stepCost: { ammo: 490, steel: 470, consumable: { 58: 1 }, equipment: {} },
+        stepCost: { ammo: 490, steel: 470, consumable: { 58: 1 }, equipment: [] },
         hasRareMaterial: true,
         hasBlueprint: true,
       },
@@ -667,11 +667,11 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
         levelGap: 0,
         isReady: true,
         isReversible: false,
-        stepCost: { ammo: 490, steel: 470, consumable: { 58: 1 }, equipment: {} },
+        stepCost: { ammo: 490, steel: 470, consumable: { 58: 1 }, equipment: [] },
         hasRareMaterial: true,
         hasBlueprint: true,
       }],
-      remainingTotalCost: { ammo: 490, steel: 470, consumable: { 58: 1 }, equipment: {} },
+      remainingTotalCost: { ammo: 490, steel: 470, consumable: { 58: 1 }, equipment: [] },
     }
 
     const convCycleStep = {
@@ -683,7 +683,7 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
       levelGap: 0,
       isReady: true,
       isReversible: true,
-      stepCost: { ammo: 1700, steel: 5700, consumable: { 3: 15 }, equipment: {} },
+      stepCost: { ammo: 1700, steel: 5700, consumable: { 3: 15 }, equipment: [] },
       hasRareMaterial: false,
       hasBlueprint: false,
     }
@@ -706,7 +706,7 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
       nextStep: convCycleStep,
       remainingSteps: [],
       cycleSteps: [convCycleStep],
-      remainingTotalCost: { ammo: 0, steel: 0, consumable: {}, equipment: {} },
+      remainingTotalCost: { ammo: 0, steel: 0, consumable: {}, equipment: [] },
     }
 
     const populatedList = new DockRemodelList({
@@ -918,10 +918,10 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
         shipName: '吹雪',
         currentLv: 10,
         targetLv: 20,
-        totalCost: { ammo: 100, steel: 100, consumable: {}, equipment: {} },
+        totalCost: { ammo: 100, steel: 100, consumable: {}, equipment: [] },
         steps: [{ level: 20, toName: '吹雪改', isDelayed: false }],
       }],
-      totalCost: { ammo: 100, steel: 100, consumable: {}, equipment: {} },
+      totalCost: { ammo: 100, steel: 100, consumable: {}, equipment: [] },
       hasAnyCost: true,
       resources: [0, 50, 200],
       useitems: {},
@@ -1945,5 +1945,733 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
         `Expected exports from ${rel}`,
       )
     }
+  })
+
+  it('formats equipment demand tiers, builds aggregate/detail cost items, and renders CostSummaryGrid & RemodelCostDisplay', () => {
+    const flatten = (node, acc = []) => {
+      if (!node || typeof node !== 'object') return acc
+      if (Array.isArray(node)) {
+        node.forEach(k => flatten(k, acc))
+        return acc
+      }
+      acc.push(node)
+      const kids = node.children && node.children.length ? node.children : (node.props && node.props.children)
+      if (Array.isArray(kids)) kids.forEach(k => flatten(k, acc))
+      else if (kids) flatten(kids, acc)
+      return acc
+    }
+    const textOf = (node) => {
+      if (node == null || typeof node === 'boolean') return ''
+      if (typeof node === 'string' || typeof node === 'number') return String(node)
+      if (Array.isArray(node)) return node.map(textOf).join('')
+      if (typeof node === 'object') {
+        const kids = node.children && node.children.length ? node.children : (node.props && node.props.children)
+        return textOf(kids)
+      }
+      return ''
+    }
+
+    const $equips = {
+      30: { api_id: 30, api_name: '21号対空電探', api_type: [0, 0, 12, 11] },
+      87: { api_id: 87, api_name: '新型高温高圧缶', api_type: [0, 0, 17, 19] },
+      129: { api_id: 129, api_name: '熟練見張員', api_type: [0, 0, 39, 32] },
+    }
+    const equipInv = {
+      30: { levels: [10], equippedCount: 1, lockedCount: 1 },
+      129: { levels: [10], equippedCount: 0, lockedCount: 0 },
+    }
+
+    const {
+      buildCostSummaryItems,
+      CostSummaryGrid,
+      RemodelCostDisplay,
+      formatEquipDemandList,
+      formatEquipStars,
+    } = loadDist('utils/components/plan-item', { fresh: true })
+
+    assert.equal(formatEquipStars(0), '')
+    assert.equal(formatEquipStars(4), '★+4')
+    assert.equal(formatEquipStars(10), '★max')
+
+    // Shares kaisou-cost strict normalization (rejects invalid stars/id/count/coerced types)
+    const formattedList = formatEquipDemandList([
+      { id: 129, count: 1, stars: 10 },
+      { id: 129, count: 2, stars: 10 },
+      { id: 30, count: 1, stars: 0 },
+      { id: 30, count: 1, stars: 4 },
+      { id: 129, count: 1, stars: 12 },
+      { id: 129, count: 1, stars: '' },
+      { id: 129, count: true, stars: 0 },
+      { id: '1e2', count: 1, stars: 0 },
+      { id: 0, count: 1, stars: 0 },
+      { id: 999, count: 1, stars: 0 },
+      null,
+    ], $equips)
+    assert.deepEqual(formattedList.map(e => e.id), [30, 129, 999])
+    assert.deepEqual(formattedList[0].rows, [
+      { stars: 4, count: 1 },
+      { stars: 0, count: 1 },
+    ])
+    assert.equal(formattedList[0].tiersText, '★+4 ×1, ×1')
+    assert.deepEqual(formattedList[1].rows, [{ stars: 10, count: 3 }])
+    assert.equal(formattedList[1].displayText, '熟練見張員 ★max ×3')
+    assert.equal(formattedList[2].name, 'Equip#999')
+    assert.equal(formattedList[2].iconId, 0)
+    assert.deepEqual(formatEquipDemandList(null, $equips), [])
+
+    // Grouped aggregate tile with SlotitemIcon (api_type[3]) and fallback for missing $equips
+    const aggItems = buildCostSummaryItems(
+      {
+        ammo: 0,
+        steel: 0,
+        consumable: {},
+        equipment: [
+          { id: 30, count: 1, stars: 10 },
+          { id: 30, count: 1, stars: 4 },
+          { id: 87, count: 2, stars: 0 },
+          { id: 999, count: 1, stars: 0 },
+        ],
+      },
+      [],
+      {},
+      equipInv,
+      $equips,
+      'aggregate',
+    )
+    const radarItem = aggItems.find(i => i.key === 'e-30')
+    assert.ok(radarItem)
+    assert.equal(radarItem.icon.children[0].type, 'SlotitemIcon')
+    assert.equal(radarItem.icon.children[0].props.slotitemId, 11)
+    assert.equal(radarItem.gap, 1)
+    assert.equal(radarItem.tiersText, '★max ×1, ★+4 ×1')
+    assert.match(radarItem.tooltip, /Equipped \(excluded\): 1/)
+    assert.match(radarItem.tooltip, /Locked \(excluded\): 1/)
+    assert.equal(aggItems.find(i => i.key === 'e-87').tiersText, '×2')
+    assert.equal(aggItems.find(i => i.key === 'e-999').icon, null)
+
+    // detail scope suppresses gap ONLY on equipment items while preserving resource/consumable gaps
+    const detailItems = buildCostSummaryItems(
+      {
+        ammo: 500,
+        steel: 0,
+        consumable: { 58: 2 },
+        equipment: [{ id: 129, count: 1, stars: 10 }],
+      },
+      [0, 100],
+      { 58: { api_count: 1 } },
+      {},
+      $equips,
+      'detail',
+    )
+    assert.equal(detailItems.find(i => i.key === 'ammo').gap, 400)
+    assert.equal(detailItems.find(i => i.key === 'c-58').gap, 1)
+    assert.equal(detailItems.find(i => i.key === 'e-129').gap, 0)
+    assert.match(detailItems.find(i => i.key === 'e-129').tooltip, /Shared inventory across plans/)
+
+    // Legacy equipment: {} returns resource items cleanly without crashing
+    const legacyResItems = buildCostSummaryItems({ ammo: 100, steel: 0, consumable: {}, equipment: {} }, [], {})
+    assert.equal(legacyResItems.length, 1)
+    assert.equal(legacyResItems[0].key, 'ammo')
+    assert.equal(legacyResItems[0].count, 100)
+    assert.equal(legacyResItems[0].gap, 100)
+
+    // Excluded lines omitted when equippedCount/lockedCount are 0
+    const cleanInvItems = buildCostSummaryItems(
+      { ammo: 0, steel: 0, consumable: {}, equipment: [{ id: 129, count: 1, stars: 10 }] },
+      [],
+      {},
+      { 129: { levels: [10], equippedCount: 0, lockedCount: 0 } },
+      $equips,
+      'aggregate',
+    )
+    assert.doesNotMatch(cleanInvItems[0].tooltip, /Equipped \(excluded\)/)
+    assert.doesNotMatch(cleanInvItems[0].tooltip, /Locked \(excluded\)/)
+
+    // CostSummaryGrid keeps ResourceTile as direct grid child with Tooltip inside
+    const { ResourceTile } = loadDist('utils/components/ui-styles')
+    const gridTree = CostSummaryGrid({ items: aggItems })
+    const directGridKids = gridTree.children.flat()
+    assert.equal(directGridKids.length, aggItems.length)
+    directGridKids.forEach(tile => {
+      assert.equal(tile.type, ResourceTile)
+      assert.ok(tile.children.some(c => c && c.type === 'Tooltip'))
+    })
+    assert.ok(textOf(gridTree).includes('21号対空電探'))
+
+    // RemodelCostDisplay: equipment-only renders normally; invalid stars only shows "No remodel required"
+    const equipOnlyDisplay = RemodelCostDisplay._inner({
+      cost: { ammo: 0, steel: 0, consumable: {}, equipment: [{ id: 87, count: 2, stars: 0 }] },
+      resources: [],
+      useitems: {},
+      $equips,
+    })
+    assert.doesNotMatch(textOf(equipOnlyDisplay), /No remodel required/)
+    assert.match(textOf(equipOnlyDisplay), /新型高温高圧缶/)
+
+    const invalidStarsDisplay = RemodelCostDisplay._inner({
+      cost: { ammo: 0, steel: 0, consumable: {}, equipment: [{ id: 129, count: 1, stars: 11 }] },
+      resources: [],
+      useitems: {},
+      $equips,
+    })
+    assert.match(textOf(invalidStarsDisplay), /No remodel required/)
+  })
+
+  it('shows PlanItem equipment warning and PlanForm create/edit pre-check without farming false positives', () => {
+    const flatten = (node, acc = []) => {
+      if (!node || typeof node !== 'object') return acc
+      if (Array.isArray(node)) {
+        node.forEach(k => flatten(k, acc))
+        return acc
+      }
+      acc.push(node)
+      const kids = node.children && node.children.length ? node.children : (node.props && node.props.children)
+      if (Array.isArray(kids)) kids.forEach(k => flatten(k, acc))
+      else if (kids) flatten(kids, acc)
+      return acc
+    }
+    const textOf = (node) => {
+      if (node == null || typeof node === 'boolean') return ''
+      if (typeof node === 'string' || typeof node === 'number') return String(node)
+      if (Array.isArray(node)) return node.map(textOf).join('')
+      if (typeof node === 'object') {
+        const kids = node.children && node.children.length ? node.children : (node.props && node.props.children)
+        return textOf(kids)
+      }
+      return ''
+    }
+
+    const $equips = {
+      30: { api_id: 30, api_name: '21号対空電探', api_type: [0, 0, 12, 11] },
+      129: { api_id: 129, api_name: '熟練見張員', api_type: [0, 0, 39, 32] },
+    }
+    const equipInv = { 30: { levels: [10], equippedCount: 1, lockedCount: 1 } }
+    const yura$Ships = {
+      488: { api_id: 488, api_name: '由良改二', api_aftershipid: '1048', api_afterlv: 93 },
+      1048: { api_id: 1048, api_name: '由良改二偵', api_aftershipid: '0', api_afterlv: 0 },
+    }
+    const yuraDetail = {
+      id: 'py1',
+      shipId: 10,
+      shipMasterId: 488,
+      shipName: '由良改二',
+      startLv: 80,
+      currentLv: 85,
+      currentExp: 1000,
+      targetLv: 93,
+      targetTotalExp: 2000,
+      requiredExp: 1000,
+      progress: 50,
+      mapDetails: [],
+      completed: false,
+      shipNotFound: false,
+    }
+
+    const { PlanItem, RemodelCostDisplay } = loadDist('utils/components/plan-item', { fresh: true })
+    const yuraTree = PlanItem._inner({
+      planDetail: yuraDetail,
+      $ships: yura$Ships,
+      $equips,
+      equips: equipInv,
+      kaisouMaterials: null,
+      showShipAvatar: false,
+    })
+    const yuraText = textOf(yuraTree)
+    assert.match(yuraText, /Equipment consumed by this plan/)
+    assert.match(yuraText, /The plugin will NOT consume equipment automatically/)
+    const planItemCostDisp = flatten(yuraTree).find(n => n.type === RemodelCostDisplay)
+    assert.equal(planItemCostDisp.props.scope, 'detail')
+    assert.strictEqual(planItemCostDisp.props.equips, equipInv)
+    assert.strictEqual(planItemCostDisp.props.$equips, $equips)
+
+    const yuraLowText = textOf(PlanItem._inner({
+      planDetail: { ...yuraDetail, targetLv: 92 },
+      $ships: yura$Ships,
+      $equips,
+      equips: equipInv,
+      kaisouMaterials: null,
+      showShipAvatar: false,
+    }))
+    assert.doesNotMatch(yuraLowText, /Equipment consumed by this plan/)
+
+    const yuraDoneText = textOf(PlanItem._inner({
+      planDetail: { ...yuraDetail, completed: true },
+      $ships: yura$Ships,
+      $equips,
+      equips: equipInv,
+      kaisouMaterials: null,
+      showShipAvatar: false,
+    }))
+    assert.doesNotMatch(yuraDoneText, /Equipment consumed by this plan/)
+
+    // PlanForm: create & edit paths show persistent equipment Callout
+    let capturedFormMap = null
+    mockModule('react-redux', { connect: fn => comp => { capturedFormMap = fn; return comp } })
+    const PlanForm = loadDist('utils/components/plan-form', { fresh: true })
+    const yuraShips = { 10: { api_id: 10, api_ship_id: 488, api_lv: 85 } }
+    const mappedForm = capturedFormMap({
+      const: { $ships: yura$Ships, $equips },
+      info: { ships: yuraShips },
+      config: {},
+    })
+    assert.equal(mappedForm.kaisouMaterials, null)
+    assert.ok(mappedForm.$equips[129])
+
+    const createForm = new PlanForm({
+      show: true,
+      planType: 'normal',
+      ships: yuraShips,
+      $ships: yura$Ships,
+      $equips,
+      kaisouMaterials: null,
+      onSave: () => {},
+      onHide: () => {},
+    })
+    createForm.state.shipId = '10'
+    createForm.state.targetLevel = '93'
+    const createCalloutText = textOf(createForm.render())
+    assert.match(createCalloutText, /Planned remodel will consume the following equipment/)
+    assert.match(createCalloutText, /熟練見張員 ★max ×1/)
+    assert.match(createCalloutText, /, /)
+    assert.match(createCalloutText, /The plugin will NOT consume equipment automatically/)
+
+    const editForm = new PlanForm({
+      show: true,
+      planType: 'normal',
+      editingPlan: { id: 'e1', type: 'normal', shipId: 10, shipMasterId: 488, startLevel: 80, targetLevel: 93, maps: [] },
+      ships: yuraShips,
+      $ships: yura$Ships,
+      $equips,
+      kaisouMaterials: null,
+      onSave: () => {},
+      onHide: () => {},
+    })
+    assert.match(textOf(editForm.render()), /Planned remodel will consume the following equipment/)
+
+    createForm.state.targetLevel = '92'
+    assert.doesNotMatch(textOf(createForm.render()), /Planned remodel will consume the following equipment/)
+
+    // Farming mode must NOT emit speculative Lv.0 equipment warnings
+    const farmingForm = new PlanForm({
+      show: true,
+      planType: 'farming',
+      ships: {},
+      $ships: yura$Ships,
+      $equips,
+      kaisouMaterials: null,
+      onSave: () => {},
+      onHide: () => {},
+    })
+    farmingForm.state.selectionMode = 'shipName'
+    farmingForm.state.shipId = '488'
+    farmingForm.state.targetLevel = '93'
+    assert.doesNotMatch(textOf(farmingForm.render()), /Planned remodel will consume the following equipment/)
+
+    // Resource-only ship does NOT show equipment warning Callout
+    const fubuki$Ships = {
+      11: { api_id: 11, api_name: '吹雪', api_aftershipid: '201', api_afterlv: 20 },
+      201: { api_id: 201, api_name: '吹雪改', api_aftershipid: '0', api_afterlv: 0 },
+    }
+    const resourceOnlyForm = new PlanForm({
+      show: true,
+      planType: 'normal',
+      ships: { 20: { api_id: 20, api_ship_id: 11, api_lv: 10 } },
+      $ships: fubuki$Ships,
+      $equips,
+      kaisouMaterials: null,
+      onSave: () => {},
+      onHide: () => {},
+    })
+    resourceOnlyForm.state.shipId = '20'
+    resourceOnlyForm.state.targetLevel = '20'
+    assert.doesNotMatch(textOf(resourceOnlyForm.render()), /Planned remodel will consume the following equipment/)
+  })
+
+  it('computes RemodelCosts shared-inventory equipment shortages and wires mapStateToProps', () => {
+    const flatten = (node, acc = []) => {
+      if (!node || typeof node !== 'object') return acc
+      if (Array.isArray(node)) {
+        node.forEach(k => flatten(k, acc))
+        return acc
+      }
+      acc.push(node)
+      const kids = node.children && node.children.length ? node.children : (node.props && node.props.children)
+      if (Array.isArray(kids)) kids.forEach(k => flatten(k, acc))
+      else if (kids) flatten(kids, acc)
+      return acc
+    }
+    const textOf = (node) => {
+      if (node == null || typeof node === 'boolean') return ''
+      if (typeof node === 'string' || typeof node === 'number') return String(node)
+      if (Array.isArray(node)) return node.map(textOf).join('')
+      if (typeof node === 'object') {
+        const kids = node.children && node.children.length ? node.children : (node.props && node.props.children)
+        return textOf(kids)
+      }
+      return ''
+    }
+
+    const $equips = { 129: { api_id: 129, api_name: '熟練見張員', api_type: [0, 0, 39, 32] } }
+    const yura$Ships = {
+      488: { api_id: 488, api_name: '由良改二', api_aftershipid: '1048', api_afterlv: 93 },
+      1048: { api_id: 1048, api_name: '由良改二偵', api_aftershipid: '0', api_afterlv: 0 },
+    }
+    let capturedRcMap = null
+    mockModule('react-redux', { connect: fn => comp => { capturedRcMap = fn; return comp } })
+    const RemodelCosts = loadDist('utils/components/remodel-costs', { fresh: true })
+    const { CostSummaryGrid, RemodelCostDisplay } = loadDist('utils/components/plan-item')
+
+    const rcMapped = capturedRcMap({
+      const: { $ships: yura$Ships, $equips },
+      info: {
+        ships: { 1: { api_id: 1, api_ship_id: 488, api_lv: 85, api_slot: [5] } },
+        equips: {
+          5: { api_id: 5, api_slotitem_id: 129, api_level: 10, api_locked: 0 },
+          6: { api_id: 6, api_slotitem_id: 129, api_level: 10, api_locked: 0 },
+        },
+        resources: [],
+        useitems: {},
+      },
+      config: {},
+    })
+    assert.deepEqual(rcMapped.equips, { 129: { levels: [10], equippedCount: 1, lockedCount: 0 } })
+    assert.strictEqual(rcMapped.$equips, $equips)
+
+    const sharedRc = new RemodelCosts({
+      hasActivePlans: true,
+      planCosts: [
+        {
+          id: 'p1',
+          shipName: '由良改二',
+          currentLv: 85,
+          targetLv: 93,
+          totalCost: { ammo: 0, steel: 0, consumable: {}, equipment: [{ id: 129, count: 1, stars: 10 }] },
+          steps: [{ level: 93, toName: '由良改二偵', isDelayed: false }],
+        },
+        {
+          id: 'p2',
+          shipName: '青葉改',
+          currentLv: 85,
+          targetLv: 93,
+          totalCost: { ammo: 0, steel: 0, consumable: {}, equipment: [{ id: 129, count: 1, stars: 10 }] },
+          steps: [{ level: 93, toName: '青葉改偵', isDelayed: false }],
+        },
+      ],
+      totalCost: { ammo: 0, steel: 0, consumable: {}, equipment: [{ id: 129, count: 2, stars: 10 }] },
+      hasAnyCost: true,
+      resources: [],
+      useitems: {},
+      equips: { 129: { levels: [10] } },
+      $equips,
+    })
+    const rcNodes = flatten(sharedRc.render())
+    const shortageHeader = rcNodes.find(n => n.type === 'Tag' && textOf(n).includes('Shortage'))
+    assert.equal(textOf(shortageHeader), 'Shortage: 1')
+
+    const topGridNode = rcNodes.find(n => n.type === CostSummaryGrid)
+    const topDangerTags = flatten(CostSummaryGrid(topGridNode.props))
+      .filter(n => n.type === 'Tag' && n.props.intent === 'danger')
+    assert.deepEqual(topDangerTags.map(textOf), ['-1'])
+
+    const detailDisplays = rcNodes.filter(n => n.type === RemodelCostDisplay)
+    assert.equal(detailDisplays.length, 2)
+    detailDisplays.forEach(d => {
+      assert.equal(d.props.scope, 'detail')
+      assert.equal(flatten(RemodelCostDisplay._inner(d.props)).filter(n => n.type === 'Tag' && n.props.intent === 'danger').length, 0)
+    })
+  })
+
+  it('handles DockRemodelList Ready equipment warning, rare/basic filters, budget summary, and RemodelDetailDialog scopes', () => {
+    const flatten = (node, acc = []) => {
+      if (!node || typeof node !== 'object') return acc
+      if (Array.isArray(node)) {
+        node.forEach(k => flatten(k, acc))
+        return acc
+      }
+      acc.push(node)
+      const kids = node.children && node.children.length ? node.children : (node.props && node.props.children)
+      if (Array.isArray(kids)) kids.forEach(k => flatten(k, acc))
+      else if (kids) flatten(kids, acc)
+      return acc
+    }
+    const textOf = (node) => {
+      if (node == null || typeof node === 'boolean') return ''
+      if (typeof node === 'string' || typeof node === 'number') return String(node)
+      if (Array.isArray(node)) return node.map(textOf).join('')
+      if (typeof node === 'object') {
+        const kids = node.children && node.children.length ? node.children : (node.props && node.props.children)
+        return textOf(kids)
+      }
+      return ''
+    }
+
+    const $equips = {
+      30: { api_id: 30, api_name: '21号対空電探', api_type: [0, 0, 12, 11] },
+      129: { api_id: 129, api_name: '熟練見張員', api_type: [0, 0, 39, 32] },
+    }
+    const yura$Ships = {
+      488: { api_id: 488, api_name: '由良改二', api_aftershipid: '1048', api_afterlv: 93 },
+      1048: { api_id: 1048, api_name: '由良改二偵', api_aftershipid: '0', api_afterlv: 0 },
+    }
+    const { CostSummaryGrid, RemodelCostDisplay } = loadDist('utils/components/plan-item', { fresh: true })
+    const dlgMod = loadDist('utils/components/remodel-detail-dialog', { fresh: true })
+    const RemodelDetailDialog = dlgMod.default || dlgMod
+
+    const dlgShip = {
+      shipId: 50,
+      shipMasterId: 488,
+      shipName: '由良改二',
+      shipYomi: 'ゆら',
+      stype: 3,
+      stypeName: '軽巡洋艦',
+      currentLv: 90,
+      currentExp: 1000,
+      isLocked: true,
+      fleetIndex: -1,
+      activePlanId: null,
+      status: 'upcoming',
+      isInCycle: true,
+      rootId: 488,
+      currentIdx: 0,
+      cycleStartIdx: 0,
+      nodes: [
+        { masterId: 488, name: '由良改二', role: 'current', remodelLvFromPrev: null, stepCostFromPrev: null },
+        { masterId: 1048, name: '由良改二偵', role: 'upcoming', remodelLvFromPrev: 93, stepCostFromPrev: { ammo: 0, steel: 0, consumable: {}, equipment: [{ id: 129, count: 1, stars: 10 }] } },
+      ],
+      remainingSteps: [
+        {
+          fromId: 488,
+          fromName: '由良改二',
+          toId: 1048,
+          toName: '由良改二偵',
+          level: 93,
+          levelGap: 3,
+          isReady: false,
+          isReversible: false,
+          stepCost: { ammo: 0, steel: 0, consumable: {}, equipment: [{ id: 129, count: 1, stars: 10 }] },
+          hasRareMaterial: true,
+          hasBlueprint: false,
+        },
+      ],
+      cycleSteps: [
+        {
+          fromId: 1048,
+          fromName: '由良改二偵',
+          toId: 488,
+          toName: '由良改二',
+          level: 93,
+          levelGap: 0,
+          isReady: true,
+          isReversible: true,
+          stepCost: { ammo: 0, steel: 0, consumable: {}, equipment: [{ id: 30, count: 1, stars: 4 }] },
+          hasRareMaterial: true,
+          hasBlueprint: false,
+        },
+      ],
+      remainingTotalCost: { ammo: 0, steel: 0, consumable: {}, equipment: [{ id: 129, count: 2, stars: 10 }] },
+      readyStepsCount: 0,
+      hasAnyRareMaterial: true,
+      hasAnyBlueprint: false,
+    }
+    const dlgEquips = { 129: { levels: [10] } }
+    const detailDlg = new RemodelDetailDialog({
+      ship: dlgShip,
+      onClose: () => {},
+      resources: [],
+      useitems: {},
+      equips: dlgEquips,
+      $equips,
+      showShipAvatar: false,
+    })
+    const dlgNodes = flatten(detailDlg.render())
+    const dlgStepDisplays = dlgNodes.filter(n => n.type === RemodelCostDisplay)
+    assert.equal(dlgStepDisplays.length, 2)
+    dlgStepDisplays.forEach(d => {
+      assert.equal(d.props.scope, 'detail')
+      assert.strictEqual(d.props.equips, dlgEquips)
+      assert.strictEqual(d.props.$equips, $equips)
+      assert.equal(flatten(RemodelCostDisplay._inner(d.props)).filter(n => n.type === 'Tag' && n.props.intent === 'danger').length, 0)
+    })
+    const dlgBottomGridNode = dlgNodes.find(n => n.type === CostSummaryGrid)
+    assert.deepEqual(
+      flatten(CostSummaryGrid(dlgBottomGridNode.props)).filter(n => n.type === 'Tag' && n.props.intent === 'danger').map(textOf),
+      ['-1'],
+    )
+
+    const bareDlg = new RemodelDetailDialog({ ship: dlgShip, onClose: () => {}, showShipAvatar: false })
+    assert.doesNotThrow(() => bareDlg.render())
+    assert.ok(textOf(bareDlg.render()).includes('由良改二偵'))
+
+    // DockRemodelList wiring, Ready warning 3 states, rare/basic filters, rareFirst sort, budget summary
+    let capturedDockMap = null
+    mockModule('react-redux', { connect: fn => comp => { capturedDockMap = fn; return comp } })
+    const DockRemodelList = loadDist('utils/components/dock-remodel-list', { fresh: true })
+    const dockMapped = capturedDockMap({
+      const: { $ships: yura$Ships, $shipTypes: { 3: { api_id: 3, api_name: '軽巡洋艦' } }, $equips },
+      info: {
+        ships: { 1: { api_id: 1, api_ship_id: 488, api_lv: 93, api_slot: [11] } },
+        equips: {
+          11: { api_id: 11, api_slotitem_id: 129, api_level: 10, api_locked: 0 },
+          12: { api_id: 12, api_slotitem_id: 129, api_level: 4, api_locked: 0 },
+        },
+        resources: [],
+        useitems: {},
+      },
+      config: {},
+    })
+    assert.deepEqual(dockMapped.equips, { 129: { levels: [4], equippedCount: 1, lockedCount: 0 } })
+    assert.strictEqual(dockMapped.$equips, $equips)
+
+    const readyEquipShip = {
+      shipId: 50,
+      shipMasterId: 488,
+      shipName: '由良改二',
+      shipYomi: 'ゆら',
+      stype: 3,
+      stypeName: '軽巡洋艦',
+      currentLv: 93,
+      currentExp: 1000,
+      isLocked: true,
+      fleetIndex: -1,
+      activePlanId: null,
+      searchableNames: ['由良改二', '由良改二偵'],
+      status: 'ready',
+      isInCycle: false,
+      rootId: 488,
+      currentIdx: 0,
+      cycleStartIdx: -1,
+      nodes: [{ masterId: 488, name: '由良改二', role: 'current', remodelLvFromPrev: null, stepCostFromPrev: null }],
+      nextStep: {
+        fromId: 488,
+        fromName: '由良改二',
+        toId: 1048,
+        toName: '由良改二偵',
+        level: 93,
+        levelGap: 0,
+        isReady: true,
+        isReversible: false,
+        stepCost: { ammo: 0, steel: 0, consumable: {}, equipment: [{ id: 129, count: 1, stars: 10 }] },
+        hasRareMaterial: true,
+        hasBlueprint: false,
+      },
+      remainingSteps: [],
+      cycleSteps: [],
+      remainingTotalCost: { ammo: 0, steel: 0, consumable: {}, equipment: [{ id: 129, count: 1, stars: 10 }] },
+      readyStepsCount: 1,
+      hasAnyRareMaterial: true,
+      hasAnyBlueprint: false,
+    }
+    const baseDockProps = {
+      ships: [readyEquipShip],
+      $shipTypes: { 3: { api_id: 3, api_name: '軽巡洋艦' } },
+      prefs: { showConvertible: false, locked: [true, true], sortBy: 'rareFirst', summaryScope: 'next' },
+      resources: [],
+      useitems: {},
+      $equips,
+      showShipAvatar: false,
+      onQuickAddPlan: () => {},
+    }
+    const hasWarnIcon = (tree) => flatten(tree).some(n => n.type === 'Icon' && n.props.icon === 'warning-sign')
+    const dockSufficient = new DockRemodelList({ ...baseDockProps, equips: { 129: { levels: [10] } } })
+    assert.equal(dockSufficient.computeFilteredShips().readyCount, 1)
+    assert.equal(hasWarnIcon(dockSufficient.render()), false)
+    const dockShort = new DockRemodelList({ ...baseDockProps, equips: { 129: { levels: [9] } } })
+    assert.equal(dockShort.computeFilteredShips().readyCount, 1)
+    assert.equal(hasWarnIcon(dockShort.render()), true)
+    const dockUnloaded = new DockRemodelList(baseDockProps)
+    assert.equal(dockUnloaded.computeFilteredShips().readyCount, 1)
+    assert.equal(hasWarnIcon(dockUnloaded.render()), true)
+
+    const basicOnlyShip = {
+      ...readyEquipShip,
+      shipId: 51,
+      shipMasterId: 11,
+      shipName: '吹雪',
+      currentLv: 99,
+      nextStep: {
+        ...readyEquipShip.nextStep,
+        stepCost: { ammo: 100, steel: 100, consumable: {}, equipment: [] },
+        hasRareMaterial: false,
+      },
+      remainingSteps: [],
+      remainingTotalCost: { ammo: 100, steel: 100, consumable: {}, equipment: [] },
+      hasAnyRareMaterial: false,
+      hasAnyBlueprint: false,
+    }
+    const secondEquipShip = {
+      ...readyEquipShip,
+      shipId: 52,
+      shipName: '青葉改',
+      currentLv: 85,
+      status: 'upcoming',
+      nextStep: {
+        ...readyEquipShip.nextStep,
+        stepCost: { ammo: 0, steel: 0, consumable: {}, equipment: [{ id: 129, count: 1, stars: 10 }] },
+      },
+      remainingSteps: [{
+        ...readyEquipShip.nextStep,
+        stepCost: { ammo: 0, steel: 0, consumable: {}, equipment: [{ id: 129, count: 1, stars: 10 }] },
+      }],
+    }
+    const filterDock = new DockRemodelList({
+      ...baseDockProps,
+      ships: [basicOnlyShip, readyEquipShip, secondEquipShip],
+      equips: { 129: { levels: [10] } },
+    })
+    assert.deepEqual(filterDock.computeFilteredShips().filtered.map(s => s.shipId), [50, 52, 51])
+    filterDock.setState({ materialFilter: 'rare' })
+    assert.deepEqual(filterDock.computeFilteredShips().filtered.map(s => s.shipId), [50, 52])
+    filterDock.setState({ materialFilter: 'basic' })
+    assert.deepEqual(filterDock.computeFilteredShips().filtered.map(s => s.shipId), [51])
+
+    filterDock.setState({ materialFilter: 'all' })
+    const budgetNext = filterDock.computeBudgetSummary([readyEquipShip, secondEquipShip])
+    assert.equal(budgetNext.hasAnyCost, true)
+    assert.equal(budgetNext.shortCount, 1)
+    assert.equal(budgetNext.items.find(i => i.key === 'e-129').gap, 1)
+    filterDock.props = { ...filterDock.props, prefs: { ...filterDock.props.prefs, summaryScope: 'all' } }
+    const budgetAll = filterDock.computeBudgetSummary([readyEquipShip, secondEquipShip])
+    assert.equal(budgetAll.shortCount, 1)
+    assert.equal(budgetAll.items.find(i => i.key === 'e-129').gap, 1)
+  })
+
+  it('removes legacy 899 label in UseitemIcon and renders localized zh-CN equipment strings', () => {
+    const textOf = (node) => {
+      if (node == null || typeof node === 'boolean') return ''
+      if (typeof node === 'string' || typeof node === 'number') return String(node)
+      if (Array.isArray(node)) return node.map(textOf).join('')
+      if (typeof node === 'object') {
+        const kids = node.children && node.children.length ? node.children : (node.props && node.props.children)
+        return textOf(kids)
+      }
+      return ''
+    }
+
+    const { UseitemIcon } = loadDist('utils/components/useitem-icon', { fresh: true })
+    const rendered899 = new UseitemIcon({ useitemId: 899, serverIp: '' }).render()
+    assert.equal(rendered899.type, 'img')
+    assert.match(rendered899.props.className, /\bsvg\b/)
+    assert.doesNotMatch(textOf(rendered899), /缶/)
+    assert.equal(textOf(new UseitemIcon({ useitemId: 58, serverIp: '' }).render()), '図')
+    assert.equal(textOf(new UseitemIcon({ useitemId: 65, serverIp: '' }).render()), '甲')
+    assert.equal(textOf(new UseitemIcon({ useitemId: 100, serverIp: '' }).render()), '技')
+
+    const $equips = { 30: { api_id: 30, api_name: '21号対空電探', api_type: [0, 0, 12, 11] } }
+    const zhCN = JSON.parse(fs.readFileSync(path.join(ROOT, 'i18n/zh-CN.json'), 'utf8'))
+    window.i18n['poi-plugin-leveling-plan'].__ = key => zhCN[key] || key
+    const { buildCostSummaryItems } = loadDist('utils/components/plan-item', { fresh: true })
+    const zhItems = buildCostSummaryItems(
+      { ammo: 0, steel: 0, consumable: {}, equipment: [{ id: 30, count: 1, stars: 10 }, { id: 30, count: 1, stars: 4 }] },
+      [],
+      {},
+      { 30: { levels: [10], equippedCount: 2, lockedCount: 1 } },
+      $equips,
+      'aggregate',
+    )
+    assert.equal(zhItems[0].tiersText, '★max ×1, ★+4 ×1')
+    assert.match(zhItems[0].tooltip, /已装备（未计入）: 2/)
+    assert.match(zhItems[0].tooltip, /已锁定（未计入）: 1/)
+    assert.match(zhItems[0].tooltip, /改造消耗后，库存可能延迟到下次母港同步/)
+    assert.doesNotMatch(zhItems[0].tooltip, /\{[^}]+\}/)
   })
 })

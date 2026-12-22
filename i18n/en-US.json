@@ -106,7 +106,7 @@
   "Not in Plan": "Not in Plan",
   "Basic Resources Only": "Basic Resources Only",
   "Needs Blueprint": "Needs Blueprint",
-  "Needs Rare Materials": "Needs Rare Materials",
+  "Needs Rare Materials / Equipment": "Needs Rare Materials / Equipment",
   "Auxiliary": "Auxiliary",
   "Ship Type Categories": "Ship Type Categories",
   "Reset Filters": "Reset Filters",
@@ -212,5 +212,14 @@
   "Unrecognized import format": "Unrecognized import format",
   "Unsupported export format version": "Unsupported export format version",
   "View Details": "View Details",
-  "Waiting for dock data": "Waiting for dock data"
+  "Waiting for dock data": "Waiting for dock data",
+  "★max": "★max",
+  "Equipment consumed by this plan": "This plan consumes equipment on the way",
+  "Planned remodel will consume the following equipment": "Reaching the target consumes the following equipment",
+  "The plugin will NOT consume equipment automatically": "The plugin will NOT consume equipment automatically",
+  "Inventory may lag after consumption": "Inventory may lag until the next port sync",
+  "Shared inventory across plans": "Plans share one inventory; global shortage follows the totals view",
+  "Equipped (excluded)": "Equipped (excluded)",
+  "Locked (excluded)": "Locked (excluded)",
+  "Equipment shortage for next remodel": "Equipment shortage for next remodel"
 }

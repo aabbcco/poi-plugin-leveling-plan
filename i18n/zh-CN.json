@@ -106,7 +106,7 @@
   "Not in Plan": "未计划",
   "Basic Resources Only": "仅普通资源",
   "Needs Blueprint": "需设计图",
-  "Needs Rare Materials": "需稀有道具",
+  "Needs Rare Materials / Equipment": "需稀有道具/装备",
   "Auxiliary": "辅助/其他",
   "Ship Type Categories": "舰种大类",
   "Reset Filters": "重置筛选",
@@ -212,5 +212,14 @@
   "Unrecognized import format": "无法识别的导入格式",
   "Unsupported export format version": "不支持的导出格式版本",
   "View Details": "查看详情",
-  "Waiting for dock data": "等待船坞数据"
+  "Waiting for dock data": "等待船坞数据",
+  "★max": "★max",
+  "Equipment consumed by this plan": "本计划沿途改造将消耗装备",
+  "Planned remodel will consume the following equipment": "达成该目标需完成沿途改造，预计消耗以下装备",
+  "The plugin will NOT consume equipment automatically": "插件不会自动消耗装备",
+  "Inventory may lag after consumption": "改造消耗后，库存可能延迟到下次母港同步",
+  "Shared inventory across plans": "多计划共享同一库存，全局缺口以合计口径为准",
+  "Equipped (excluded)": "已装备（未计入）",
+  "Locked (excluded)": "已锁定（未计入）",
+  "Equipment shortage for next remodel": "下一步改造所需装备不足"
 }

@@ -2,7 +2,12 @@ import React, { Component } from 'react'
 import { Tag, Tooltip, NonIdealState, Intent } from '@blueprintjs/core'
 import { connect } from 'react-redux'
 import _ from 'lodash'
-import { activePlanDetailsSelector, remodelCostsSummarySelector } from '../../utils/selectors'
+import {
+  activePlanDetailsSelector,
+  remodelCostsSummarySelector,
+  equipInventorySelector,
+  $equipmentsSelector,
+} from '../../utils/selectors'
 import { RemodelCostDisplay, buildCostSummaryItems, CostSummaryGrid } from './plan-item'
 import { SectionCard } from './ui-styles'
 
@@ -12,7 +17,16 @@ const EMPTY_OBJECT = {}
 
 class RemodelCosts extends Component {
   render() {
-    const { hasActivePlans, planCosts, totalCost, hasAnyCost, resources, useitems } = this.props
+    const {
+      hasActivePlans,
+      planCosts,
+      totalCost,
+      hasAnyCost,
+      resources,
+      useitems,
+      equips = EMPTY_OBJECT,
+      $equips = EMPTY_OBJECT,
+    } = this.props
 
     if (!hasActivePlans) {
       return (
@@ -23,7 +37,9 @@ class RemodelCosts extends Component {
       )
     }
 
-    const summaryItems = hasAnyCost ? buildCostSummaryItems(totalCost, resources, useitems) : []
+    const summaryItems = hasAnyCost
+      ? buildCostSummaryItems(totalCost, resources, useitems, equips, $equips, 'aggregate')
+      : []
     const shortCount = summaryItems.filter(item => item.gap > 0).length
 
     return (
@@ -55,7 +71,14 @@ class RemodelCosts extends Component {
                   Lv.{pc.currentLv} → Lv.{pc.targetLv}
                 </span>
               </span>
-              <RemodelCostDisplay cost={pc.totalCost} resources={resources} useitems={useitems} />
+              <RemodelCostDisplay
+                cost={pc.totalCost}
+                resources={resources}
+                useitems={useitems}
+                equips={equips}
+                $equips={$equips}
+                scope="detail"
+              />
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
               {pc.steps.map((step, i) => {
@@ -93,6 +116,8 @@ const mapStateToProps = (state) => {
     hasAnyCost,
     resources: _.get(state, 'info.resources', EMPTY_ARRAY),
     useitems: _.get(state, 'info.useitems', EMPTY_OBJECT),
+    equips: equipInventorySelector(state),
+    $equips: $equipmentsSelector(state),
   }
 }
 

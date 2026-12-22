@@ -8,11 +8,88 @@ const KAISOU_ITEM_ID = {
 }
 
 export const BLUEPRINT_ITEM_ID = 58
-export const RARE_CONSUMABLE_IDS = [58, 65, 75, 77, 78, 94, 100, 899]
+export const RARE_CONSUMABLE_IDS = [58, 65, 75, 77, 78, 94, 100, 104]
+export const LEGACY_CONSUMABLE_ALIASES = { 899: 87 }
+export const MAX_EQUIP_STARS = 10
+export const KAISOU_SCHEMA_VERSION = 2
 const RARE_CONSUMABLE_ID_SET = new Set(RARE_CONSUMABLE_IDS)
 
+export const isKaisouSchemaSupported = (meta) => {
+  const schema = Number(meta && meta.kaisou_schema)
+  return Number.isFinite(schema) && schema >= KAISOU_SCHEMA_VERSION
+}
+
+const parseStrictInt = (val) => {
+  if (typeof val === 'number') {
+    return Number.isInteger(val) ? val : null
+  }
+  if (typeof val === 'string' && /^-?\d+$/.test(val.trim())) {
+    const n = Number(val.trim())
+    return Number.isInteger(n) ? n : null
+  }
+  return null
+}
+
+export const normalizeEquipLevel = (val) => {
+  const n = parseStrictInt(val)
+  return n !== null && n >= 0 && n <= MAX_EQUIP_STARS ? n : 0
+}
+
+export const normalizeEquipEntry = (row) => {
+  if (!row || typeof row !== 'object') return null
+  const src = Array.isArray(row)
+    ? { id: row[0], count: row[1], stars: row.length >= 3 ? row[2] : undefined }
+    : row
+  const id = parseStrictInt(src.id)
+  const count = parseStrictInt(src.count)
+  if (id === null || id <= 0 || count === null || count <= 0) return null
+  let stars = 0
+  if (src.stars !== undefined && src.stars !== null) {
+    const parsedStars = parseStrictInt(src.stars)
+    if (parsedStars === null || parsedStars < 0 || parsedStars > MAX_EQUIP_STARS) return null
+    stars = parsedStars
+  }
+  return { id, count, stars }
+}
+
+export const groupEquipmentById = (equipment) => {
+  if (!Array.isArray(equipment) || equipment.length === 0) return []
+  const grouped = new Map()
+  equipment.forEach(raw => {
+    const entry = normalizeEquipEntry(raw)
+    if (!entry) return
+    if (!grouped.has(entry.id)) grouped.set(entry.id, new Map())
+    const byStars = grouped.get(entry.id)
+    byStars.set(entry.stars, (byStars.get(entry.stars) || 0) + entry.count)
+  })
+  return Array.from(grouped.keys())
+    .sort((a, b) => a - b)
+    .map(id => ({
+      id,
+      rows: Array.from(grouped.get(id).entries())
+        .map(([stars, count]) => ({ stars, count }))
+        .sort((a, b) => b.stars - a.stars),
+    }))
+}
+
+export const hasEquipmentInCost = (cost) => {
+  if (!cost || !Array.isArray(cost.equipment)) return false
+  return cost.equipment.some(e => normalizeEquipEntry(e) !== null)
+}
+
+export const hasAnyCost = (cost) => Boolean(
+  cost && (
+    cost.ammo > 0
+    || cost.steel > 0
+    || Object.keys(cost.consumable || {}).length > 0
+    || hasEquipmentInCost(cost)
+  )
+)
+
 export const hasRareMaterialInCost = (cost) => {
-  if (!cost || !cost.consumable) return false
+  if (!cost) return false
+  if (hasEquipmentInCost(cost)) return true
+  if (!cost.consumable) return false
   return Object.keys(cost.consumable).some(
     id => RARE_CONSUMABLE_ID_SET.has(Number(id)) && Number(cost.consumable[id]) > 0
   )
@@ -38,10 +115,33 @@ export const emptyCost = () => ({
   ammo: 0,
   steel: 0,
   consumable: {},
-  equipment: {},
+  equipment: [],
 })
 
+const mergeEquipmentEntries = (listA, listB) => {
+  const merged = new Map()
+  const append = (list) => {
+    if (!Array.isArray(list)) return
+    list.forEach(raw => {
+      const entry = normalizeEquipEntry(raw)
+      if (!entry) return
+      const key = `${entry.id}:${entry.stars}`
+      const prev = merged.get(key)
+      if (prev) {
+        prev.count += entry.count
+      } else {
+        merged.set(key, { ...entry })
+      }
+    })
+  }
+  append(listA)
+  append(listB)
+  return Array.from(merged.values()).sort((x, y) => x.id - y.id || y.stars - x.stars)
+}
+
 export const addCost = (a, b) => {
+  const costA = a || {}
+  const costB = b || {}
   const addMap = (mapA, mapB) => {
     const result = { ...mapA }
     Object.keys(mapB).forEach(key => {
@@ -51,22 +151,16 @@ export const addCost = (a, b) => {
   }
 
   return {
-    ammo: (a.ammo || 0) + (b.ammo || 0),
-    steel: (a.steel || 0) + (b.steel || 0),
-    consumable: addMap(a.consumable || {}, b.consumable || {}),
-    equipment: addMap(a.equipment || {}, b.equipment || {}),
+    ammo: (costA.ammo || 0) + (costB.ammo || 0),
+    steel: (costA.steel || 0) + (costB.steel || 0),
+    consumable: addMap(costA.consumable || {}, costB.consumable || {}),
+    equipment: mergeEquipmentEntries(costA.equipment, costB.equipment),
   }
 }
 
-export const getShipMaterials = (shipMasterId, remoteMaterials = undefined) => {
+export const getShipMaterials = (shipMasterId, remoteMaterials = null) => {
   if (remoteMaterials && remoteMaterials[String(shipMasterId)]) {
     return remoteMaterials[String(shipMasterId)]
-  }
-  if (remoteMaterials === undefined) {
-    try {
-      const remote = window.config.get('plugin.poi-plugin-leveling-plan.kaisouMaterials', null)
-      if (remote && remote[String(shipMasterId)]) return remote[String(shipMasterId)]
-    } catch (e) { /* fall through */ }
   }
   return kaisouMaterials[String(shipMasterId)] || null
 }
@@ -78,18 +172,36 @@ export const parseShipMaterials = materialsData => {
   result.ammo = Number(materialsData.ammo || 0)
   result.steel = Number(materialsData.steel || 0)
 
+  const equipEntries = []
+  const realEquipIds = new Set()
+
+  if (Array.isArray(materialsData.equipment)) {
+    materialsData.equipment.forEach(row => {
+      const normalized = normalizeEquipEntry(row)
+      if (!normalized) return
+      equipEntries.push(normalized)
+      realEquipIds.add(normalized.id)
+    })
+  }
+
   if (Array.isArray(materialsData.consumable)) {
-    materialsData.consumable.forEach(([itemId, count]) => {
+    materialsData.consumable.forEach(entry => {
+      if (!Array.isArray(entry)) return
+      const [itemId, count] = entry
+      const numId = parseStrictInt(itemId)
+      if (numId !== null && LEGACY_CONSUMABLE_ALIASES[numId] !== undefined) {
+        const targetEquipId = LEGACY_CONSUMABLE_ALIASES[numId]
+        const parsedCount = parseStrictInt(count)
+        if (!realEquipIds.has(targetEquipId) && parsedCount !== null && parsedCount > 0) {
+          equipEntries.push({ id: targetEquipId, count: parsedCount, stars: 0 })
+        }
+        return
+      }
       result.consumable[String(itemId)] = (result.consumable[String(itemId)] || 0) + count
     })
   }
 
-  if (Array.isArray(materialsData.equipment)) {
-    materialsData.equipment.forEach(([equipId, count]) => {
-      result.equipment[String(equipId)] = (result.equipment[String(equipId)] || 0) + count
-    })
-  }
-
+  result.equipment = mergeEquipmentEntries(equipEntries, [])
   return result
 }
 
@@ -473,25 +585,90 @@ export const calcShortage = (required, available) => {
   }
 }
 
-export const calcAllShortages = (totalCost, resources, useitems, equips) => {
+/**
+ * Pooled greedy shortage calculation for a single equipment master ID.
+ * Highest star requirements claim the highest-level eligible instances first.
+ * @param {Array<{stars: number, count?: number, required?: number}>} demandRows
+ * @param {{levels?: number[]}|null|undefined} inventory
+ * @returns {{requiredTotal: number, gapTotal: number, rows: Array<{stars: number, required: number, matched: number, gap: number}>}}
+ */
+export const calcEquipShortageGroup = (demandRows, inventory) => {
+  const byStars = new Map()
+  if (Array.isArray(demandRows)) {
+    demandRows.forEach(row => {
+      if (!row || typeof row !== 'object') return
+      const rawCount = row.count !== undefined && row.count !== null ? row.count : row.required
+      const req = parseStrictInt(rawCount)
+      if (req === null || req <= 0) return
+      let stars = 0
+      if (row.stars !== undefined && row.stars !== null) {
+        const parsedStars = parseStrictInt(row.stars)
+        if (parsedStars === null || parsedStars < 0 || parsedStars > MAX_EQUIP_STARS) return
+        stars = parsedStars
+      }
+      byStars.set(stars, (byStars.get(stars) || 0) + req)
+    })
+  }
+
+  const sortedDemand = Array.from(byStars.entries())
+    .map(([stars, required]) => ({ stars, required }))
+    .sort((a, b) => b.stars - a.stars)
+
+  const levels = Array.isArray(inventory && inventory.levels)
+    ? inventory.levels.map(normalizeEquipLevel).sort((a, b) => b - a)
+    : []
+
+  let requiredTotal = 0
+  let gapTotal = 0
+  const rows = sortedDemand.map(({ stars, required }) => {
+    requiredTotal += required
+    let eligibleCount = 0
+    while (eligibleCount < levels.length && levels[eligibleCount] >= stars) {
+      eligibleCount += 1
+    }
+    const matched = Math.min(required, eligibleCount)
+    const gap = required - matched
+    if (matched > 0) {
+      levels.splice(0, matched)
+    }
+    gapTotal += gap
+    return { stars, required, matched, gap }
+  })
+
+  return { requiredTotal, gapTotal, rows }
+}
+
+/**
+ * Compute shortages across resources, consumables, and equipment.
+ * @param {object} totalCost - Parsed cost object ({ ammo, steel, consumable, equipment })
+ * @param {number[]} resources - Player resources array
+ * @param {object} useitems - Player useitems map
+ * @param {object} equipInventory - Pre-projected inventory map:
+ *   `{ [masterId]: { levels: number[], equippedCount?: number, lockedCount?: number } }`
+ *   (NOT raw `state.info.equips`)
+ * @returns {object}
+ */
+export const calcAllShortages = (totalCost, resources, useitems, equipInventory) => {
+  const safeCost = totalCost || {}
+  const consumableCost = safeCost.consumable || {}
   const resourcesArr = Array.isArray(resources) ? resources : []
 
   const shortages = {
-    ammo: calcShortage(totalCost.ammo, resourcesArr[RESOURCE_INDEX.ammo]),
-    steel: calcShortage(totalCost.steel, resourcesArr[RESOURCE_INDEX.steel]),
+    ammo: calcShortage(safeCost.ammo, resourcesArr[RESOURCE_INDEX.ammo]),
+    steel: calcShortage(safeCost.steel, resourcesArr[RESOURCE_INDEX.steel]),
     devmat: calcShortage(
-      totalCost.consumable[KAISOU_ITEM_ID.devkit] || 0,
+      consumableCost[KAISOU_ITEM_ID.devkit] || 0,
       resourcesArr[RESOURCE_INDEX.devmat]
     ),
     buildkit: calcShortage(
-      totalCost.consumable[KAISOU_ITEM_ID.buildkit] || 0,
+      consumableCost[KAISOU_ITEM_ID.buildkit] || 0,
       resourcesArr[RESOURCE_INDEX.buildkit]
     ),
     consumable: {},
     equipment: {},
   }
 
-  Object.entries(totalCost.consumable || {}).forEach(([itemId, required]) => {
+  Object.entries(consumableCost).forEach(([itemId, required]) => {
     const isMaterialItem = itemId === '1' || itemId === '2' || itemId === '3' || itemId === '4'
     const available = isMaterialItem
       ? (resourcesArr[RESOURCE_INDEX[{
@@ -504,9 +681,9 @@ export const calcAllShortages = (totalCost, resources, useitems, equips) => {
     shortages.consumable[itemId] = calcShortage(required, available)
   })
 
-  Object.entries(totalCost.equipment || {}).forEach(([equipId, required]) => {
-    const available = _.get(equips, [equipId, 'length'], 0)
-    shortages.equipment[equipId] = calcShortage(required, available)
+  const inv = equipInventory && typeof equipInventory === 'object' ? equipInventory : {}
+  groupEquipmentById(safeCost.equipment).forEach(group => {
+    shortages.equipment[String(group.id)] = calcEquipShortageGroup(group.rows, inv[group.id])
   })
 
   return shortages

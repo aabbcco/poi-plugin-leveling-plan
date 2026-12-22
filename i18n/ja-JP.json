@@ -106,7 +106,7 @@
   "Not in Plan": "未計画",
   "Basic Resources Only": "通常資源のみ",
   "Needs Blueprint": "設計図必要",
-  "Needs Rare Materials": "希少資材必要",
+  "Needs Rare Materials / Equipment": "レア資材・装備が必要",
   "Auxiliary": "補助/その他",
   "Ship Type Categories": "艦種分類",
   "Reset Filters": "フィルタをリセット",
@@ -212,5 +212,14 @@
   "Unrecognized import format": "認識できないインポート形式です",
   "Unsupported export format version": "未対応のエクスポート形式バージョンです",
   "View Details": "詳細を見る",
-  "Waiting for dock data": "母港データ待機中"
+  "Waiting for dock data": "母港データ待機中",
+  "★max": "★max",
+  "Equipment consumed by this plan": "この計画の改装で装備を消費します",
+  "Planned remodel will consume the following equipment": "目標達成に必要な改装で以下の装備を消費します",
+  "The plugin will NOT consume equipment automatically": "プラグインが装備を自動消費することはありません",
+  "Inventory may lag after consumption": "改装後、在庫反映は母港同期まで遅れる場合があります",
+  "Shared inventory across plans": "複数計画で在庫を共有、全体不足は合計表示が基準",
+  "Equipped (excluded)": "装備中（除外）",
+  "Locked (excluded)": "ロック済（除外）",
+  "Equipment shortage for next remodel": "次の改装に必要な装備が不足しています"
 }

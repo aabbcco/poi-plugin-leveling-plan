@@ -1,6 +1,6 @@
 import React from 'react'
 import { Button, ProgressBar, Tag, Tooltip, Intent, Icon } from '@blueprintjs/core'
-import { MaterialIcon } from 'views/components/etc/icon'
+import { MaterialIcon, SlotitemIcon } from 'views/components/etc/icon'
 import { UseitemIcon } from './useitem-icon'
 import { ShipAvatarBanner } from './ship-avatar-banner'
 import {
@@ -21,7 +21,13 @@ import {
   ResourceGrid,
   ResourceTile,
 } from './ui-styles'
-import { getShipRemodelCost, calcAllShortages } from '../../utils/kaisou-cost'
+import {
+  getShipRemodelCost,
+  calcAllShortages,
+  hasAnyCost,
+  hasEquipmentInCost,
+  groupEquipmentById,
+} from '../../utils/kaisou-cost'
 import _ from 'lodash'
 
 const { __ } = window.i18n['poi-plugin-leveling-plan']
@@ -29,36 +35,86 @@ const { __ } = window.i18n['poi-plugin-leveling-plan']
 export const MATERIAL_ICON_ID = { 1: 6, 2: 5, 3: 7, 4: 8 }
 export const FLEET_LABEL_KEYS = ['Fleet 1', 'Fleet 2', 'Fleet 3', 'Fleet 4']
 
-export const hasRemodelCost = cost => (
-  cost && (cost.ammo > 0 || cost.steel > 0 || Object.keys(cost.consumable || {}).length > 0)
+export const formatEquipStars = (stars) => {
+  const num = Number(stars || 0)
+  if (num >= 10) return __('★max')
+  if (num > 0) return `★+${num}`
+  return ''
+}
+
+const formatEquipTiersText = (rows) => (
+  (rows || []).map(r => {
+    const req = r.required !== undefined && r.required !== null ? r.required : r.count
+    const starLabel = formatEquipStars(r.stars)
+    return starLabel ? `${starLabel} ×${req}` : `×${req}`
+  }).join(', ')
 )
 
-export const buildCostSummaryItems = (totalCost, resources, useitems) => {
-  const shortages = calcAllShortages(totalCost, resources, useitems || {}, {})
+const resolveEquipMeta = (equipId, $equips) => {
+  const master = ($equips && ($equips[equipId] || $equips[String(equipId)])) || null
+  const name = master && master.api_name ? master.api_name : `Equip#${equipId}`
+  const iconId = (master && Array.isArray(master.api_type) && Number(master.api_type[3]) > 0)
+    ? Number(master.api_type[3])
+    : 0
+  return { name, iconId }
+}
+
+export const formatEquipDemandList = (equipment, $equips = {}) => (
+  groupEquipmentById(equipment).map(({ id, rows }) => {
+    const { name, iconId } = resolveEquipMeta(id, $equips)
+    const tiersText = formatEquipTiersText(rows)
+    return {
+      id,
+      name,
+      iconId,
+      rows,
+      tiersText,
+      displayText: `${name} ${tiersText}`,
+    }
+  })
+)
+
+export const hasRemodelCost = hasAnyCost
+
+export const buildCostSummaryItems = (
+  totalCost,
+  resources,
+  useitems,
+  equipInventory = {},
+  $equips = {},
+  scope = 'aggregate'
+) => {
+  const safeCost = totalCost || {}
+  const safeEquips = equipInventory && typeof equipInventory === 'object' ? equipInventory : {}
+  const safeMasterEquips = $equips && typeof $equips === 'object' ? $equips : {}
+  const shortages = calcAllShortages(safeCost, resources, useitems || {}, safeEquips)
   const items = []
 
-  if (totalCost.ammo > 0) {
+  if (safeCost.ammo > 0) {
     items.push({
       key: 'ammo',
+      type: 'resource',
       icon: <MaterialIcon materialId={2} className="material-icon-sm" />,
-      count: totalCost.ammo,
+      count: safeCost.ammo,
       gap: shortages.ammo?.gap || 0,
     })
   }
-  if (totalCost.steel > 0) {
+  if (safeCost.steel > 0) {
     items.push({
       key: 'steel',
+      type: 'resource',
       icon: <MaterialIcon materialId={3} className="material-icon-sm" />,
-      count: totalCost.steel,
+      count: safeCost.steel,
       gap: shortages.steel?.gap || 0,
     })
   }
 
-  Object.entries(totalCost.consumable || {}).forEach(([itemId, count]) => {
+  Object.entries(safeCost.consumable || {}).forEach(([itemId, count]) => {
     const numId = Number(itemId)
     const isMaterial = numId >= 1 && numId <= 4
     items.push({
       key: `c-${itemId}`,
+      type: 'consumable',
       icon: isMaterial
         ? <MaterialIcon materialId={MATERIAL_ICON_ID[numId]} className="material-icon-sm" />
         : <UseitemIcon useitemId={numId} className="useitem-icon-sm" />,
@@ -67,24 +123,80 @@ export const buildCostSummaryItems = (totalCost, resources, useitems) => {
     })
   })
 
+  Object.keys(shortages.equipment || {})
+    .sort((a, b) => Number(a) - Number(b))
+    .forEach(equipIdStr => {
+      const equipId = Number(equipIdStr)
+      const group = shortages.equipment[equipIdStr]
+      const { name, iconId } = resolveEquipMeta(equipId, safeMasterEquips)
+      const tiersText = formatEquipTiersText(group.rows)
+      const displayText = `${name} ${tiersText}`
+      const gap = scope === 'detail' ? 0 : (group.gapTotal || 0)
+
+      const invEntry = safeEquips[equipId] || safeEquips[equipIdStr] || null
+      const tooltipParts = [displayText]
+      if (scope === 'detail') {
+        tooltipParts.push(__('Shared inventory across plans'))
+      } else if (invEntry) {
+        if (invEntry.equippedCount > 0) {
+          tooltipParts.push(`${__('Equipped (excluded)')}: ${invEntry.equippedCount}`)
+        }
+        if (invEntry.lockedCount > 0) {
+          tooltipParts.push(`${__('Locked (excluded)')}: ${invEntry.lockedCount}`)
+        }
+      }
+      tooltipParts.push(__('Inventory may lag after consumption'))
+
+      items.push({
+        key: `e-${equipIdStr}`,
+        type: 'equipment',
+        equipId,
+        name,
+        icon: iconId > 0
+          ? (
+            <span className="slotitem-icon-sm">
+              <SlotitemIcon slotitemId={iconId} />
+            </span>
+          )
+          : null,
+        count: group.requiredTotal,
+        tiersText,
+        displayText,
+        rows: group.rows,
+        gap,
+        tooltip: tooltipParts.join(' · '),
+      })
+    })
+
   return items
 }
 
 export const CostSummaryGrid = ({ items }) => (
   <ResourceGrid>
-    {items.map(item => (
-      <ResourceTile key={item.key} $short={item.gap > 0}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+    {items.map(item => {
+      const labelNode = (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
           {item.icon}
-          <strong style={{ fontSize: 13 }}>{item.count.toLocaleString()}</strong>
+          <strong style={{ fontSize: item.displayText ? 12 : 13, wordBreak: 'break-word' }}>
+            {item.displayText ? item.displayText : item.count.toLocaleString()}
+          </strong>
         </span>
-        {item.gap > 0 && (
-          <Tag minimal intent={Intent.DANGER}>
-            -{item.gap.toLocaleString()}
-          </Tag>
-        )}
-      </ResourceTile>
-    ))}
+      )
+      return (
+        <ResourceTile key={item.key} $short={item.gap > 0}>
+          {item.tooltip ? (
+            <Tooltip content={item.tooltip}>
+              {labelNode}
+            </Tooltip>
+          ) : labelNode}
+          {item.gap > 0 && (
+            <Tag minimal intent={Intent.DANGER} style={{ flexShrink: 0 }}>
+              -{item.gap.toLocaleString()}
+            </Tag>
+          )}
+        </ResourceTile>
+      )
+    })}
   </ResourceGrid>
 )
 
@@ -111,57 +223,51 @@ export const RemodelStatusTag = ({ ship, showGap = false }) => {
   )
 }
 
-export const RemodelCostDisplay = React.memo(({ cost, resources, useitems }) => {
+export const RemodelCostDisplay = React.memo(({
+  cost,
+  resources,
+  useitems,
+  equips = {},
+  $equips = {},
+  scope = 'aggregate',
+}) => {
   if (!hasRemodelCost(cost)) {
     return <span style={{ color: 'var(--lp-text-subtle)' }}>{__('No remodel required')}</span>
   }
 
-  const shortages = calcAllShortages(cost, resources, useitems || {}, {})
+  const items = buildCostSummaryItems(cost, resources, useitems, equips, $equips, scope)
 
   return (
     <span className="lp-tabular" style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-      {cost.ammo > 0 && (
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: shortages.ammo?.gap > 0 ? 'var(--lp-danger)' : 'var(--lp-text-muted)' }}>
-          <MaterialIcon materialId={2} className="material-icon-sm" />
-          <span>{cost.ammo.toLocaleString()}</span>
-          {shortages.ammo?.gap > 0 && (
-            <Tag minimal intent={Intent.DANGER}>-{shortages.ammo.gap.toLocaleString()}</Tag>
-          )}
-        </span>
-      )}
-      {cost.steel > 0 && (
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: shortages.steel?.gap > 0 ? 'var(--lp-danger)' : 'var(--lp-text-muted)' }}>
-          <MaterialIcon materialId={3} className="material-icon-sm" />
-          <span>{cost.steel.toLocaleString()}</span>
-          {shortages.steel?.gap > 0 && (
-            <Tag minimal intent={Intent.DANGER}>-{shortages.steel.gap.toLocaleString()}</Tag>
-          )}
-        </span>
-      )}
-      {Object.entries(cost.consumable || {}).map(([itemId, count]) => {
-        const shortage = _.get(shortages, ['consumable', itemId, 'gap'], 0)
-        const numId = Number(itemId)
-        const isMaterial = numId >= 1 && numId <= 4
-        return (
+      {items.map(item => {
+        const isResource = item.type === 'resource'
+        const isEquip = item.type === 'equipment'
+        const label = isEquip
+          ? item.displayText
+          : (isResource ? item.count.toLocaleString() : item.count)
+        const gapText = isResource ? item.gap.toLocaleString() : item.gap
+        const node = (
           <span
-            key={itemId}
+            key={item.tooltip ? undefined : item.key}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
               gap: 3,
-              color: shortage > 0 ? 'var(--lp-danger)' : 'var(--lp-text-muted)',
+              color: item.gap > 0 ? 'var(--lp-danger)' : 'var(--lp-text-muted)',
             }}
           >
-            {isMaterial
-              ? <MaterialIcon materialId={MATERIAL_ICON_ID[numId]} className="material-icon-sm" />
-              : <UseitemIcon useitemId={numId} className="useitem-icon-sm" />
-            }
-            <span>{count}</span>
-            {shortage > 0 && (
-              <Tag minimal intent={Intent.DANGER}>-{shortage}</Tag>
+            {item.icon}
+            <span>{label}</span>
+            {item.gap > 0 && (
+              <Tag minimal intent={Intent.DANGER}>-{gapText}</Tag>
             )}
           </span>
         )
+        return item.tooltip ? (
+          <Tooltip key={item.key} content={item.tooltip}>
+            {node}
+          </Tooltip>
+        ) : node
       })}
     </span>
   )
@@ -187,6 +293,8 @@ export const PlanItem = React.memo(({
   $ships,
   resources,
   useitems,
+  equips = {},
+  $equips = {},
   kaisouMaterials,
   showShipAvatar = true,
 }) => {
@@ -360,8 +468,34 @@ export const PlanItem = React.memo(({
           {!completed && hasRemodelCost(remodelCost) && (
             <CostStrip>
               <span style={{ color: 'var(--lp-text-subtle)' }}>{__('Remodel Costs')}</span>
-              <RemodelCostDisplay cost={remodelCost} resources={resources} useitems={useitems} />
+              <RemodelCostDisplay
+                cost={remodelCost}
+                resources={resources}
+                useitems={useitems}
+                equips={equips}
+                $equips={$equips}
+                scope="detail"
+              />
             </CostStrip>
+          )}
+          {!completed && hasEquipmentInCost(remodelCost) && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                marginTop: 6,
+                fontSize: 11,
+                color: 'var(--lp-warning)',
+              }}
+            >
+              <Icon icon="warning-sign" size={12} intent={Intent.WARNING} />
+              <span>
+                {__('Equipment consumed by this plan')}
+                {' · '}
+                {__('The plugin will NOT consume equipment automatically')}
+              </span>
+            </div>
           )}
       </PlanCardMain>
     </PlanCard>

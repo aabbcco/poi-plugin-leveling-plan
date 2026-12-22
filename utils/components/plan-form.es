@@ -16,9 +16,19 @@ import { createSelector } from 'reselect'
 import ShipSelector, { MasterShipSelector } from './ship-selector'
 import MapSelector from './map-selector'
 import EquipShipSelector from './equip-ship-selector'
-import { ourShipsSelector, $shipsSelector } from '../../utils/selectors'
+import {
+  ourShipsSelector,
+  $shipsSelector,
+  $equipmentsSelector,
+  kaisouMaterialsSelector,
+} from '../../utils/selectors'
 import { createPlan, updatePlan, validatePlan } from '../../utils/plan-helpers'
-import { getRemodelLevelsForShip } from '../../utils/kaisou-cost'
+import {
+  getRemodelLevelsForShip,
+  getShipRemodelDetail,
+  hasEquipmentInCost,
+} from '../../utils/kaisou-cost'
+import { formatEquipDemandList } from './plan-item'
 import { MAX_LEVEL } from '../../utils/constants'
 
 const { __ } = window.i18n['poi-plugin-leveling-plan']
@@ -162,7 +172,16 @@ class PlanForm extends Component {
   }
 
   render() {
-    const { show, onHide, editingPlan, ships, $ships, planType } = this.props
+    const {
+      show,
+      onHide,
+      editingPlan,
+      ships,
+      $ships,
+      $equips = {},
+      kaisouMaterials = null,
+      planType,
+    } = this.props
     const {
       shipId, startLevel, targetLevel, maps, errors, selectionMode, selectedTargets,
     } = this.state
@@ -181,6 +200,21 @@ class PlanForm extends Component {
     const startLvNum = isFarming ? 0 : Math.max(currentLevel, parseInt(startLevel, 10) || 0)
     const remodelLevels = getRemodelLevelsForShip(shipMasterIdForRemodel, $ships)
       .filter(lv => lv > startLvNum)
+
+    const parsedTargetLv = parseInt(targetLevel, 10)
+    let equipPreviewList = []
+    if (!isFarming && selectedShip && parsedTargetLv > currentLevel) {
+      const detail = getShipRemodelDetail(
+        selectedShip.api_ship_id,
+        currentLevel,
+        parsedTargetLv,
+        $ships,
+        kaisouMaterials
+      )
+      if (hasEquipmentInCost(detail.totalCost)) {
+        equipPreviewList = formatEquipDemandList(detail.totalCost.equipment, $equips)
+      }
+    }
 
     return (
       <Dialog
@@ -311,6 +345,20 @@ class PlanForm extends Component {
             </div>
           )}
 
+          {equipPreviewList.length > 0 && (
+            <Callout intent={Intent.WARNING} icon="warning-sign" style={{ marginBottom: 12 }}>
+              <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                {__('Planned remodel will consume the following equipment')}
+              </div>
+              <div style={{ fontSize: 12, marginBottom: 4 }}>
+                {equipPreviewList.map(eq => eq.displayText).join(', ')}
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--lp-text-muted)' }}>
+                {__('The plugin will NOT consume equipment automatically')}
+              </div>
+            </Callout>
+          )}
+
           <FormGroup label={__('Maps')} style={{ marginBottom: 0 }}>
             <MapSelector
               value={maps}
@@ -334,10 +382,12 @@ class PlanForm extends Component {
 }
 
 const mapStateToProps = createSelector(
-  [ourShipsSelector, $shipsSelector],
-  (ships, $ships) => ({
+  [ourShipsSelector, $shipsSelector, $equipmentsSelector, kaisouMaterialsSelector],
+  (ships, $ships, $equips, kaisouMaterials) => ({
     ships,
     $ships,
+    $equips,
+    kaisouMaterials,
   })
 )
 

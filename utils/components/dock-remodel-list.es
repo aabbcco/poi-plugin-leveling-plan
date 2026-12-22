@@ -11,6 +11,7 @@ import {
   InputGroup,
   NonIdealState,
   Tag,
+  Tooltip,
   Intent,
 } from '@blueprintjs/core'
 import Fuse from 'fuse.js'
@@ -18,6 +19,8 @@ import _ from 'lodash'
 import {
   dockRemodelableShipsSelector,
   $shipTypesSelector,
+  $equipmentsSelector,
+  equipInventorySelector,
   dockRemodelPrefsSelector,
   planSettingsSelector,
 } from '../../utils/selectors'
@@ -25,7 +28,7 @@ import {
   updateDockRemodelPrefs,
   DEFAULT_DOCK_REMODEL_PREFS,
 } from '../../utils/config-helper'
-import { addCost, emptyCost } from '../../utils/kaisou-cost'
+import { addCost, emptyCost, calcAllShortages, hasEquipmentInCost } from '../../utils/kaisou-cost'
 import { ShipAvatarBanner } from './ship-avatar-banner'
 import {
   DockRemodelSuperTypeBar,
@@ -93,6 +96,8 @@ class DockRemodelList extends Component {
     prefs: PropTypes.object,
     resources: PropTypes.array,
     useitems: PropTypes.object,
+    equips: PropTypes.object,
+    $equips: PropTypes.object,
     showShipAvatar: PropTypes.bool,
     onQuickAddPlan: PropTypes.func,
   }
@@ -314,7 +319,13 @@ class DockRemodelList extends Component {
   }
 
   computeBudgetSummary(filteredShips) {
-    const { ships = [], resources, useitems } = this.props
+    const {
+      ships = [],
+      resources,
+      useitems,
+      equips = EMPTY_OBJECT,
+      $equips = EMPTY_OBJECT,
+    } = this.props
     const prefs = this.getPrefs()
     const { selectedShipIds } = this.state
 
@@ -338,7 +349,9 @@ class DockRemodelList extends Component {
     })
 
     const hasAnyCost = Boolean(hasRemodelCost(totalCost))
-    const items = hasAnyCost ? buildCostSummaryItems(totalCost, resources, useitems) : []
+    const items = hasAnyCost
+      ? buildCostSummaryItems(totalCost, resources, useitems, equips, $equips, 'aggregate')
+      : []
     const shortCount = items.filter(item => item.gap > 0).length
 
     return {
@@ -357,6 +370,8 @@ class DockRemodelList extends Component {
       $shipTypes = EMPTY_OBJECT,
       resources = EMPTY_ARRAY,
       useitems = EMPTY_OBJECT,
+      equips = EMPTY_OBJECT,
+      $equips = EMPTY_OBJECT,
       showShipAvatar = true,
       onQuickAddPlan,
     } = this.props
@@ -561,6 +576,11 @@ class DockRemodelList extends Component {
             <DockShipGrid>
               {visibleShips.map(ship => {
                 const fleetLabelKey = FLEET_LABEL_KEYS[ship.fleetIndex]
+                let hasReadyEquipShortage = false
+                if (ship.status === 'ready' && ship.nextStep && hasEquipmentInCost(ship.nextStep.stepCost)) {
+                  const eqShortages = calcAllShortages(ship.nextStep.stepCost, [], {}, equips)
+                  hasReadyEquipShortage = Object.values(eqShortages.equipment || {}).some(g => g.gapTotal > 0)
+                }
                 return (
                   <DockShipCard
                     key={ship.shipId}
@@ -616,6 +636,11 @@ class DockRemodelList extends Component {
                       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 4 }}>
                         {ship.stypeName && <Tag minimal>{ship.stypeName}</Tag>}
                         <RemodelStatusTag ship={ship} showGap />
+                        {hasReadyEquipShortage && (
+                          <Tooltip content={__('Equipment shortage for next remodel')}>
+                            <Icon icon="warning-sign" size={12} intent={Intent.WARNING} />
+                          </Tooltip>
+                        )}
                         {ship.isLocked && <Icon icon="lock" size={11} style={{ color: 'var(--lp-text-subtle)' }} />}
                         {fleetLabelKey && (
                           <Tag minimal className="lp-tabular">
@@ -650,6 +675,8 @@ class DockRemodelList extends Component {
           onQuickAddPlan={onQuickAddPlan}
           resources={resources}
           useitems={useitems}
+          equips={equips}
+          $equips={$equips}
           showShipAvatar={showShipAvatar}
         />
       </div>
@@ -663,6 +690,8 @@ const mapStateToProps = (state) => ({
   prefs: dockRemodelPrefsSelector(state),
   resources: _.get(state, 'info.resources', EMPTY_ARRAY),
   useitems: _.get(state, 'info.useitems', EMPTY_OBJECT),
+  equips: equipInventorySelector(state),
+  $equips: $equipmentsSelector(state),
   showShipAvatar: planSettingsSelector(state).showShipAvatar,
 })
 

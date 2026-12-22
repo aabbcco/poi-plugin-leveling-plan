@@ -8,6 +8,8 @@ import {
   activePlanDetailsSelector,
   completedPlanDetailsSelector,
   $shipsSelector,
+  $equipmentsSelector,
+  equipInventorySelector,
   kaisouMaterialsSelector,
   planSettingsSelector,
 } from '../../utils/selectors'
@@ -37,6 +39,8 @@ class PlanList extends Component {
       $ships,
       resources,
       useitems,
+      equips,
+      $equips,
       kaisouMaterials,
       showShipAvatar,
     } = this.props
@@ -90,6 +94,8 @@ class PlanList extends Component {
               $ships={$ships}
               resources={resources}
               useitems={useitems}
+              equips={equips}
+              $equips={$equips}
               kaisouMaterials={kaisouMaterials}
               showShipAvatar={showShipAvatar}
             />
@@ -107,6 +113,8 @@ const mapStateToProps = (state) => ({
   $ships: $shipsSelector(state),
   resources: _.get(state, 'info.resources', EMPTY_ARRAY),
   useitems: _.get(state, 'info.useitems', EMPTY_OBJECT),
+  equips: equipInventorySelector(state),
+  $equips: $equipmentsSelector(state),
   kaisouMaterials: kaisouMaterialsSelector(state),
   showShipAvatar: planSettingsSelector(state).showShipAvatar,
 })

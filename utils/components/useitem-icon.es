@@ -20,7 +20,6 @@ const LABEL_MAP = {
   58: '図',
   65: '甲',
   100: '技',
-  899: '缶',
 }
 
 class StaticUseitemIcon extends Component {

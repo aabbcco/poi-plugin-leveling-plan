@@ -732,13 +732,15 @@ describe('utils/components/plan-list & farming-plan-list', () => {
     const entry = captured.find(c => c.comp === PlanList)
     assert.ok(entry)
     const mapped = entry.mapStateToProps({
-      const: { $ships: {} },
+      const: { $ships: {}, $equips: { 129: { api_id: 129, api_name: '熟練見張員' } } },
       info: { ships: {}, resources: [100, 200, 300, 400], useitems: { 57: { api_count: 1 } } },
     })
     assert.deepEqual(mapped.allPlans, [])
     assert.deepEqual(mapped.activePlans, [])
     assert.deepEqual(mapped.completedPlans, [])
     assert.deepEqual(mapped.resources, [100, 200, 300, 400])
+    assert.deepEqual(mapped.equips, {})
+    assert.equal(mapped.$equips[129].api_name, '熟練見張員')
 
     const activePlan = { id: 'a1', shipName: 'Fubuki' }
     const donePlan = { id: 'c1', shipName: 'Akagi', completed: true }
@@ -878,6 +880,34 @@ describe('utils/components/plan-item RemodelCostDisplay', () => {
     })
     const okNodes = flattenTree(okTree)
     assert.equal(okNodes.filter(n => n.type === 'Tag' && n.props.intent === 'danger').length, 0)
+
+    // Equipment-only cost does not show "No remodel required" and respects detail vs aggregate scope
+    const equipCost = {
+      ammo: 0,
+      steel: 0,
+      consumable: {},
+      equipment: [{ id: 129, count: 1, stars: 10 }],
+    }
+    const $equips = { 129: { api_id: 129, api_name: '熟練見張員', api_type: [0, 0, 39, 32] } }
+    const aggEquipTree = inner({ cost: equipCost, resources: [], useitems: {}, equips: {}, $equips })
+    assert.doesNotMatch(getText(aggEquipTree), /No remodel required/)
+    const aggEquipNodes = flattenTree(aggEquipTree)
+    assert.equal(aggEquipNodes.filter(n => n.type === 'Tag' && n.props.intent === 'danger').length, 1)
+    const iconWrapper = aggEquipNodes.find(n => n.type === 'span' && n.props.className === 'slotitem-icon-sm')
+    assert.ok(iconWrapper)
+    assert.ok(iconWrapper.children.some(c => c && c.type === 'SlotitemIcon' && c.props.slotitemId === 32))
+    const detailEquipTree = inner({ cost: equipCost, resources: [], useitems: {}, equips: {}, $equips, scope: 'detail' })
+    assert.equal(flattenTree(detailEquipTree).filter(n => n.type === 'Tag' && n.props.intent === 'danger').length, 0)
+
+    // Cost containing only invalid equipment ({ id: 0, count: 1 }) shows "No remodel required"
+    const invalidEquipTree = inner({
+      cost: { ammo: 0, steel: 0, consumable: {}, equipment: [{ id: 0, count: 1 }] },
+      resources: [],
+      useitems: {},
+      equips: {},
+      $equips,
+    })
+    assert.match(getText(invalidEquipTree), /No remodel required/)
   })
 })
 
