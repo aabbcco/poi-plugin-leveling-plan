@@ -25,6 +25,7 @@ import {
   ChainNodeBox,
   ChainEdge,
   StepDetailRow,
+  FONT_SIZE,
 } from './ui-styles'
 
 const { __ } = window.i18n['poi-plugin-leveling-plan']
@@ -129,7 +130,7 @@ class RemodelDetailDialog extends Component {
                   {node.name}
                 </span>
                 {roleLabel && (
-                  <span style={{ fontSize: 10, color: 'var(--lp-text-subtle)' }}>
+                  <span style={{ fontSize: FONT_SIZE.caption, color: 'var(--lp-text-subtle)' }}>
                     {roleLabel}
                   </span>
                 )}
@@ -161,11 +162,11 @@ class RemodelDetailDialog extends Component {
         $highlighted={highlightedToId === step.toId}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 160 }}>
-          <span style={{ fontWeight: 600, fontSize: 13 }}>
+          <span style={{ fontWeight: 600, fontSize: FONT_SIZE.body }}>
             {step.isReversible && '⇄ '}
             {step.fromName} → {step.toName}
           </span>
-          <span className="lp-tabular" style={{ fontSize: 12, color: 'var(--lp-text-muted)' }}>
+          <span className="lp-tabular" style={{ fontSize: FONT_SIZE.meta, color: 'var(--lp-text-muted)' }}>
             Lv.{step.level}
             {' · '}
             {step.isReady ? (
@@ -197,7 +198,6 @@ class RemodelDetailDialog extends Component {
           />
           {canAddPlan && onQuickAddPlan && (
             <Button
-              size="small"
               intent={Intent.PRIMARY}
               icon="plus"
               onClick={() => this.handleQuickAdd(step)}
@@ -241,7 +241,7 @@ class RemodelDetailDialog extends Component {
         onClose={onClose}
         title={`${ship.shipName} · ${__('Remodel Details')}`}
         className="lp-dialog"
-        style={{ width: 640, maxWidth: '94vw' }}
+        style={{ width: '94vw', maxWidth: 640 }}
       >
         <DialogBody>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14, flexWrap: 'wrap' }}>
@@ -252,8 +252,8 @@ class RemodelDetailDialog extends Component {
             />
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: 1 }}>
               <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-                <strong style={{ fontSize: 15 }}>{ship.shipName}</strong>
-                <span className="lp-tabular" style={{ fontSize: 13, color: 'var(--lp-text-muted)' }}>
+                <strong style={{ fontSize: FONT_SIZE.title }}>{ship.shipName}</strong>
+                <span className="lp-tabular" style={{ fontSize: FONT_SIZE.meta, color: 'var(--lp-text-muted)' }}>
                   Lv.{ship.currentLv}
                 </span>
                 {ship.stypeName && <Tag minimal>{ship.stypeName}</Tag>}
@@ -268,7 +268,7 @@ class RemodelDetailDialog extends Component {
                   <Tag minimal intent={Intent.PRIMARY}>{__('In Plan')}</Tag>
                 )}
               </div>
-              <div style={{ fontSize: 12, color: 'var(--lp-text-subtle)' }}>
+              <div style={{ fontSize: FONT_SIZE.caption, color: 'var(--lp-text-subtle)' }}>
                 {remainingSteps.length > 0
                   ? `${__('Remaining remodel steps')}: ${remainingSteps.length}`
                   : __('Reversible cycle')}
@@ -277,7 +277,7 @@ class RemodelDetailDialog extends Component {
           </div>
 
           <div style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--lp-text-muted)', marginBottom: 6 }}>
+            <div style={{ fontSize: FONT_SIZE.meta, fontWeight: 600, color: 'var(--lp-text-muted)', marginBottom: 6 }}>
               {__('Remodel Chain')}
             </div>
             {this.renderChain(ship)}
@@ -285,7 +285,7 @@ class RemodelDetailDialog extends Component {
 
           {remainingSteps.length > 0 && (
             <div style={{ marginBottom: 14 }}>
-              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--lp-text-muted)', marginBottom: 6 }}>
+              <div style={{ fontSize: FONT_SIZE.meta, fontWeight: 600, color: 'var(--lp-text-muted)', marginBottom: 6 }}>
                 {__('Remodel Steps & Costs')}
               </div>
               {remainingSteps.map((step, i) => this.renderStepRow(ship, step, i))}
@@ -294,7 +294,7 @@ class RemodelDetailDialog extends Component {
 
           {showCycleSection && (
             <div style={{ marginBottom: 14 }}>
-              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--lp-text-muted)', marginBottom: 6 }}>
+              <div style={{ fontSize: FONT_SIZE.meta, fontWeight: 600, color: 'var(--lp-text-muted)', marginBottom: 6 }}>
                 {__('Reversible Conversions')}
               </div>
               {extraCycleSteps.map((step, i) => this.renderStepRow(ship, step, i))}
@@ -303,7 +303,7 @@ class RemodelDetailDialog extends Component {
 
           {showRemainingTotal && (
             <div>
-              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--lp-text-muted)', marginBottom: 6 }}>
+              <div style={{ fontSize: FONT_SIZE.meta, fontWeight: 600, color: 'var(--lp-text-muted)', marginBottom: 6 }}>
                 {__('Total Remaining Remodel Cost')}
               </div>
               <CostSummaryGrid items={summaryItems} />

@@ -1,6 +1,13 @@
 import styled from 'styled-components'
 import { Card } from '@blueprintjs/core'
 
+export const FONT_SIZE = {
+  title: 15,
+  body: 14,
+  meta: 13,
+  caption: 12,
+}
+
 export const PluginRoot = styled.div`
   height: 100%;
   width: 100%;
@@ -14,24 +21,45 @@ export const TopBar = styled.div`
   align-items: center;
   justify-content: space-between;
   gap: 4px 8px;
-  padding: 0 40px 0 14px;
-  min-height: 40px;
+  padding: 0 14px;
+  min-height: 44px;
   border-bottom: 1px solid var(--lp-divider);
   background: var(--lp-surface-subtle);
   flex-shrink: 0;
 
   .bp6-tabs {
+    flex: 1 1 0;
     min-width: 0;
     overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .bp6-tabs::-webkit-scrollbar {
+    height: 6px;
+    width: 6px;
+  }
+
+  .bp6-tabs::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .bp6-tabs::-webkit-scrollbar-thumb {
+    background: var(--lp-border);
+    border-radius: 3px;
+  }
+
+  .bp6-tabs::-webkit-scrollbar-thumb:hover {
+    background: var(--lp-text-subtle);
   }
 
   .bp6-tabs > .bp6-tab-list {
-    gap: 16px;
+    gap: 12px;
+    padding-bottom: 4px;
   }
 
   .bp6-tab {
-    line-height: 38px;
-    font-size: 13px;
+    line-height: 40px;
+    font-size: ${FONT_SIZE.body}px;
     font-weight: 500;
     display: inline-flex;
     align-items: center;
@@ -47,12 +75,31 @@ export const ContentScroll = styled.div`
   min-height: 0;
 `
 
+export const PlanCardGrid = styled.div`
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+
+  > * {
+    margin-bottom: 0 !important;
+  }
+
+  ${props => (props.$columns !== 'single' ? `
+    @container lp (min-width: 1040px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  ` : '')}
+`
+
 export const PlanCard = styled(Card)`
   && {
     position: relative;
     padding: 0;
     margin-bottom: 10px;
     overflow: hidden;
+    container-type: inline-size;
+    container-name: lp-card;
     border-left: 3px solid ${props => (props.$missing ? 'var(--lp-warning)' : (props.$completed ? 'var(--lp-success)' : 'var(--lp-primary)'))};
     opacity: ${props => (props.$completed ? 0.78 : 1)};
   }
@@ -63,7 +110,7 @@ export const PlanCardHeader = styled.div`
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 40px;
+  min-height: 46px;
   padding: 0 12px 0 14px;
   border-bottom: 1px solid var(--lp-divider);
   overflow: hidden;
@@ -80,7 +127,7 @@ export const PlanCardMain = styled.div`
   position: relative;
   z-index: 1;
   min-width: 0;
-  padding: 9px 14px 10px;
+  padding: 12px 14px 14px;
 `
 
 export const CardTitleGroup = styled.div`
@@ -96,12 +143,13 @@ export const CardTitleGroup = styled.div`
 
 export const ShipTitle = styled.span`
   font-weight: 600;
-  font-size: 15px;
+  font-size: ${FONT_SIZE.title}px;
   line-height: 1.25;
+  overflow-wrap: anywhere;
 `
 
 export const LevelSpan = styled.span`
-  font-size: 12px;
+  font-size: ${FONT_SIZE.meta}px;
   color: var(--lp-text-muted);
   font-variant-numeric: tabular-nums;
 `
@@ -119,7 +167,7 @@ export const ProgressMeta = styled.div`
   justify-content: space-between;
   align-items: baseline;
   gap: 2px 10px;
-  font-size: 12px;
+  font-size: ${FONT_SIZE.meta}px;
   color: var(--lp-text-muted);
   margin-bottom: 4px;
   font-variant-numeric: tabular-nums;
@@ -138,7 +186,7 @@ export const MapChip = styled.div`
   gap: 6px;
   padding: 3px 8px;
   border-radius: 3px;
-  font-size: 12px;
+  font-size: ${FONT_SIZE.meta}px;
   background: var(--lp-surface-subtle);
   border: 1px solid var(--lp-border);
   font-variant-numeric: tabular-nums;
@@ -152,26 +200,74 @@ export const CostStrip = styled.div`
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--lp-divider);
-  font-size: 12px;
+  font-size: ${FONT_SIZE.meta}px;
   font-variant-numeric: tabular-nums;
 `
 
 export const FarmingGrid = styled.div`
   display: grid;
-  grid-template-columns: 52px minmax(88px, 1fr) 50px 72px minmax(140px, 210px);
+  grid-template-columns: 58px minmax(110px, 1fr) 54px minmax(86px, 110px) minmax(160px, 220px);
   align-items: center;
-  gap: 10px;
-  font-size: 12px;
+  gap: 8px 10px;
+  font-size: ${FONT_SIZE.body}px;
   font-variant-numeric: tabular-nums;
 
-  @media (max-width: 620px) {
-    grid-template-columns: 48px 1fr 48px;
+  @container lp (max-width: 600px) {
+    grid-template-columns: 56px minmax(0, 1fr) 54px;
   }
 `
 
-export const FarmingHideSm = styled.div`
-  @media (max-width: 620px) {
+export const FarmingHeaderGrid = styled(FarmingGrid)`
+  @container lp (max-width: 600px) {
     display: none;
+  }
+`
+
+export const FarmingDetailGroup = styled.div`
+  display: contents;
+
+  @container lp (max-width: 600px) {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+  }
+`
+
+export const FarmingMobileLabel = styled.span`
+  display: none;
+
+  @container lp (max-width: 600px) {
+    display: inline;
+  }
+`
+
+export const TableWrap = styled.div`
+  width: 100%;
+  max-width: 100%;
+  overflow: auto;
+
+  & table.bp6-html-table {
+    table-layout: auto;
+  }
+
+  &::-webkit-scrollbar {
+    height: 8px;
+    width: 8px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: var(--lp-border);
+    border-radius: 4px;
+  }
+
+  &::-webkit-scrollbar-thumb:hover {
+    background: var(--lp-text-subtle);
   }
 `
 
@@ -188,14 +284,14 @@ export const SyncGrid = styled.div`
   gap: 12px;
   margin-bottom: 12px;
 
-  @media (max-width: 600px) {
+  @container lp (max-width: 600px) {
     grid-template-columns: 1fr;
   }
 `
 
 export const ResourceGrid = styled.div`
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
   gap: 8px;
 `
 
@@ -229,10 +325,10 @@ export const FilterCardButton = styled.button`
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: ${props => (props.$compact ? '2px 8px' : '4px 10px')};
-  min-height: ${props => (props.$compact ? '24px' : '28px')};
+  padding: 4px 10px;
+  min-height: 30px;
   border-radius: 3px;
-  font-size: 12px;
+  font-size: ${FONT_SIZE.meta}px;
   line-height: 1.3;
   cursor: pointer;
   user-select: none;
@@ -250,7 +346,7 @@ export const FilterCardButton = styled.button`
 export const FilterPopoverBody = styled.div`
   padding: 12px 14px;
   width: 520px;
-  max-width: 88vw;
+  max-width: calc(100vw - 32px);
   max-height: 75vh;
   overflow-y: auto;
   display: flex;
@@ -263,7 +359,7 @@ export const FilterSectionTitle = styled.div`
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
+  font-size: ${FONT_SIZE.meta}px;
   font-weight: 600;
   color: var(--lp-text-muted);
   margin-bottom: 6px;
@@ -277,8 +373,8 @@ export const FilterCardGrid = styled.div`
 
 export const DockShipGrid = styled.div`
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 10px;
 `
 
 const dockCardAccent = (status) => {
@@ -289,7 +385,7 @@ const dockCardAccent = (status) => {
 
 export const DockShipCard = styled(Card)`
   && {
-    padding: 8px 10px;
+    padding: 10px 12px;
     display: flex;
     align-items: flex-start;
     gap: 8px;
@@ -352,7 +448,7 @@ export const ChainNodeBox = styled.div`
   padding: 5px 9px;
   border-radius: 3px;
   border: 1px solid var(--lp-border);
-  font-size: 12px;
+  font-size: ${FONT_SIZE.caption}px;
   line-height: 1.3;
   cursor: ${props => (props.$clickable ? 'pointer' : 'default')};
   outline: ${props => (props.$highlighted ? '2px solid var(--lp-primary)' : 'none')};
@@ -365,7 +461,7 @@ export const ChainEdge = styled.div`
   align-items: center;
   justify-content: center;
   padding: 0 3px;
-  font-size: 11px;
+  font-size: ${FONT_SIZE.caption}px;
   color: ${props => (props.$ready ? 'var(--lp-success)' : 'var(--lp-text-subtle)')};
   font-variant-numeric: tabular-nums;
 `

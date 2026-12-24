@@ -17,9 +17,12 @@ import {
   MapChip,
   CostStrip,
   FarmingGrid,
-  FarmingHideSm,
+  FarmingHeaderGrid,
+  FarmingDetailGroup,
+  FarmingMobileLabel,
   ResourceGrid,
   ResourceTile,
+  FONT_SIZE,
 } from './ui-styles'
 import {
   getShipRemodelCost,
@@ -177,7 +180,7 @@ export const CostSummaryGrid = ({ items }) => (
       const labelNode = (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
           {item.icon}
-          <strong style={{ fontSize: item.displayText ? 12 : 13, wordBreak: 'break-word' }}>
+          <strong style={{ fontSize: item.displayText ? FONT_SIZE.caption : FONT_SIZE.meta, wordBreak: 'break-word' }}>
             {item.displayText ? item.displayText : item.count.toLocaleString()}
           </strong>
         </span>
@@ -185,7 +188,7 @@ export const CostSummaryGrid = ({ items }) => (
       return (
         <ResourceTile key={item.key} $short={item.gap > 0}>
           {item.tooltip ? (
-            <Tooltip content={item.tooltip}>
+            <Tooltip content={item.tooltip} popoverClassName="lp-popover lp-tooltip">
               {labelNode}
             </Tooltip>
           ) : labelNode}
@@ -264,7 +267,7 @@ export const RemodelCostDisplay = React.memo(({
           </span>
         )
         return item.tooltip ? (
-          <Tooltip key={item.key} content={item.tooltip}>
+          <Tooltip key={item.key} content={item.tooltip} popoverClassName="lp-popover lp-tooltip">
             {node}
           </Tooltip>
         ) : node
@@ -346,13 +349,13 @@ export const PlanItem = React.memo(({
             </CardTitleGroup>
           </PlanCardHeaderLeft>
           <ActionGroup>
-            <Tooltip content={__('Delete Plan')}>
-              <Button variant="minimal" size="small" intent={Intent.DANGER} icon="trash" onClick={() => onDelete(id)} aria-label={__('Delete Plan')} />
+            <Tooltip content={__('Delete Plan')} popoverClassName="lp-popover lp-tooltip">
+              <Button variant="minimal" intent={Intent.DANGER} icon="trash" onClick={() => onDelete(id)} aria-label={__('Delete Plan')} />
             </Tooltip>
           </ActionGroup>
         </PlanCardHeader>
         <PlanCardMain>
-          <div style={{ fontSize: 12, color: 'var(--lp-text-muted)' }}>
+          <div style={{ fontSize: FONT_SIZE.meta, color: 'var(--lp-text-muted)' }}>
             {translateMissingReason(reasonKey)}
             {shipId !== undefined && shipId !== null && (
               <span className="lp-tabular" style={{ color: 'var(--lp-text-subtle)', marginLeft: 8 }}>
@@ -407,16 +410,16 @@ export const PlanItem = React.memo(({
         <ActionGroup>
           {!completed && (
             <>
-              <Tooltip content={__('Edit')}>
-                <Button variant="minimal" size="small" icon="edit" onClick={() => onEdit(id)} aria-label={__('Edit')} />
+              <Tooltip content={__('Edit')} popoverClassName="lp-popover lp-tooltip">
+                <Button variant="minimal" icon="edit" onClick={() => onEdit(id)} aria-label={__('Edit')} />
               </Tooltip>
-              <Tooltip content={__('Complete')}>
-                <Button variant="minimal" size="small" intent={Intent.SUCCESS} icon="tick" onClick={() => onComplete(id)} aria-label={__('Complete')} />
+              <Tooltip content={__('Complete')} popoverClassName="lp-popover lp-tooltip">
+                <Button variant="minimal" intent={Intent.SUCCESS} icon="tick" onClick={() => onComplete(id)} aria-label={__('Complete')} />
               </Tooltip>
             </>
           )}
-          <Tooltip content={__('Delete Plan')}>
-            <Button variant="minimal" size="small" intent={Intent.DANGER} icon="trash" onClick={() => onDelete(id)} aria-label={__('Delete Plan')} />
+          <Tooltip content={__('Delete Plan')} popoverClassName="lp-popover lp-tooltip">
+            <Button variant="minimal" intent={Intent.DANGER} icon="trash" onClick={() => onDelete(id)} aria-label={__('Delete Plan')} />
           </Tooltip>
         </ActionGroup>
       </PlanCardHeader>
@@ -428,7 +431,7 @@ export const PlanItem = React.memo(({
             </span>
             <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 10 }}>
               {!completed && (
-                <span style={{ color: 'var(--lp-text-subtle)' }}>
+                <span style={{ color: 'var(--lp-text-muted)' }}>
                   {__('Required EXP')}: {requiredExp.toLocaleString()}
                 </span>
               )}
@@ -456,7 +459,7 @@ export const PlanItem = React.memo(({
                     {map.expPerSortie.toLocaleString()}
                   </span>
                   {map.mapExpSource === 'personal' && (
-                    <Tooltip content={`${__('Personal Stats')}: ${map.mapExpCount} ${__('sorties')}`}>
+                    <Tooltip content={`${__('Personal Stats')}: ${map.mapExpCount} ${__('sorties')}`} popoverClassName="lp-popover lp-tooltip">
                       <Icon icon="star" size={11} style={{ color: 'var(--lp-warning)' }} />
                     </Tooltip>
                   )}
@@ -485,7 +488,7 @@ export const PlanItem = React.memo(({
                 alignItems: 'center',
                 gap: 6,
                 marginTop: 6,
-                fontSize: 11,
+                fontSize: FONT_SIZE.caption,
                 color: 'var(--lp-warning)',
               }}
             >
@@ -511,26 +514,27 @@ const FarmingInstanceRow = ({ inst }) => (
       stripes={false}
       animate={false}
     />
-    <span style={{ textAlign: 'right', color: 'var(--lp-text-muted)' }}>
+    <span style={{ textAlign: 'right', color: 'var(--lp-text-muted)', fontWeight: 500 }}>
       {inst.progress.toFixed(1)}%
     </span>
-    <FarmingHideSm style={{ textAlign: 'right', color: 'var(--lp-text-muted)' }}>
-      {inst.requiredExp.toLocaleString()}
-    </FarmingHideSm>
-    <FarmingHideSm>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+    <FarmingDetailGroup>
+      <span style={{ textAlign: 'right', color: 'var(--lp-text-muted)', fontWeight: 500, whiteSpace: 'nowrap' }}>
+        <FarmingMobileLabel>{__('EXP')}: </FarmingMobileLabel>
+        {inst.requiredExp.toLocaleString()}
+      </span>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, minWidth: 0, maxWidth: '100%' }}>
         {(inst.mapDetails || []).map(map => (
           <Tag key={map.mapId} minimal intent={Intent.PRIMARY}>
             {map.mapName} ×{map.sortiesNeeded.toLocaleString()}
           </Tag>
         ))}
       </div>
-    </FarmingHideSm>
+    </FarmingDetailGroup>
   </FarmingGrid>
 )
 
 const FarmingHeaderRow = () => (
-  <FarmingGrid
+  <FarmingHeaderGrid
     style={{
       padding: '2px 0 6px',
       color: 'var(--lp-text-subtle)',
@@ -540,9 +544,9 @@ const FarmingHeaderRow = () => (
     <span style={{ textAlign: 'right' }}>Lv</span>
     <span>{__('Progress')}</span>
     <span style={{ textAlign: 'right' }}>%</span>
-    <FarmingHideSm style={{ textAlign: 'right' }}>{__('EXP')}</FarmingHideSm>
-    <FarmingHideSm>{__('Maps')}</FarmingHideSm>
-  </FarmingGrid>
+    <span style={{ textAlign: 'right' }}>{__('EXP')}</span>
+    <span>{__('Maps')}</span>
+  </FarmingHeaderGrid>
 )
 
 export const FarmingPlanItem = React.memo(({ planDetail, showShipAvatar = true, onEdit, onDelete }) => {
@@ -566,7 +570,7 @@ export const FarmingPlanItem = React.memo(({ planDetail, showShipAvatar = true, 
         }}
       >
         <CardTitleGroup>
-          <span style={{ fontWeight: 600, fontSize: 14 }}>{displayTitle}</span>
+          <span style={{ fontWeight: 600, fontSize: FONT_SIZE.body }}>{displayTitle}</span>
           <Tag
             minimal
             intent={totalBelow > 0 ? Intent.WARNING : Intent.SUCCESS}
@@ -576,11 +580,11 @@ export const FarmingPlanItem = React.memo(({ planDetail, showShipAvatar = true, 
           </Tag>
         </CardTitleGroup>
         <ActionGroup>
-          <Tooltip content={__('Edit')}>
-            <Button variant="minimal" size="small" icon="edit" onClick={() => onEdit(id)} aria-label={__('Edit')} />
+          <Tooltip content={__('Edit')} popoverClassName="lp-popover lp-tooltip">
+            <Button variant="minimal" icon="edit" onClick={() => onEdit(id)} aria-label={__('Edit')} />
           </Tooltip>
-          <Tooltip content={__('Delete Plan')}>
-            <Button variant="minimal" size="small" intent={Intent.DANGER} icon="trash" onClick={() => onDelete(id)} aria-label={__('Delete Plan')} />
+          <Tooltip content={__('Delete Plan')} popoverClassName="lp-popover lp-tooltip">
+            <Button variant="minimal" intent={Intent.DANGER} icon="trash" onClick={() => onDelete(id)} aria-label={__('Delete Plan')} />
           </Tooltip>
         </ActionGroup>
       </div>
@@ -601,7 +605,7 @@ export const FarmingPlanItem = React.memo(({ planDetail, showShipAvatar = true, 
                 enabled={showShipAvatar}
                 variant="mini"
               />
-              <span style={{ fontWeight: 600, fontSize: 13 }}>
+              <span style={{ fontWeight: 600, fontSize: FONT_SIZE.body }}>
                 {target.shipName} → Lv.{target.targetLv}
               </span>
               <Tag minimal round className="lp-tabular">
@@ -609,7 +613,7 @@ export const FarmingPlanItem = React.memo(({ planDetail, showShipAvatar = true, 
               </Tag>
             </div>
             {target.instances.length === 0 ? (
-              <div style={{ fontSize: 12, color: 'var(--lp-text-subtle)', padding: '6px 0' }}>
+              <div style={{ fontSize: FONT_SIZE.caption, color: 'var(--lp-text-subtle)', padding: '6px 0' }}>
                 {__('All ships have reached the target level')}
               </div>
             ) : (

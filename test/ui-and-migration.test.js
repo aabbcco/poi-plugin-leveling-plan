@@ -225,20 +225,25 @@ describe('settings & showShipAvatar defaults', () => {
       defaultIsFlagship: true,
       defaultIsMVP: false,
       showShipAvatar: true,
+      planColumns: 'double',
     })
 
     // Missing config and explicit undefined keep defaults
     assert.deepEqual(planSettingsSelector({}), configHelper.DEFAULT_SETTINGS)
     assert.deepEqual(
-      configHelper.normalizeSettings({ defaultRank: 2, showShipAvatar: undefined }),
-      { defaultRank: 2, defaultIsFlagship: true, defaultIsMVP: false, showShipAvatar: true },
+      configHelper.normalizeSettings({ defaultRank: 2, showShipAvatar: undefined, planColumns: 'triple' }),
+      { defaultRank: 2, defaultIsFlagship: true, defaultIsMVP: false, showShipAvatar: true, planColumns: 'double' },
+    )
+    assert.deepEqual(
+      configHelper.normalizeSettings({ planColumns: 123 }),
+      { ...configHelper.DEFAULT_SETTINGS, planColumns: 'double' },
     )
 
-    // Legacy config without showShipAvatar gets backfilled on updateSettings
+    // Legacy config without showShipAvatar/planColumns gets backfilled on updateSettings
     window.config.set(configHelper.KEY_SETTINGS, { defaultRank: 1, defaultIsFlagship: false, defaultIsMVP: true })
     const legacyState = { config: window._configStore }
     const s1 = planSettingsSelector(legacyState)
-    assert.deepEqual(s1, { defaultRank: 1, defaultIsFlagship: false, defaultIsMVP: true, showShipAvatar: true })
+    assert.deepEqual(s1, { defaultRank: 1, defaultIsFlagship: false, defaultIsMVP: true, showShipAvatar: true, planColumns: 'double' })
 
     // Unrelated config change keeps memoized reference stability
     const s2 = planSettingsSelector({
@@ -249,13 +254,18 @@ describe('settings & showShipAvatar defaults', () => {
     })
     assert.strictEqual(s2, s1)
 
-    // Explicit showShipAvatar: false persists across later updates
+    // Explicit showShipAvatar: false and planColumns: 'single' persist across later updates
     configHelper.updateSettings({ defaultIsMVP: false })
     assert.equal(window.config.get(configHelper.KEY_SETTINGS).showShipAvatar, true)
-    configHelper.updateSettings({ showShipAvatar: false })
+    assert.equal(window.config.get(configHelper.KEY_SETTINGS).planColumns, 'double')
+    configHelper.updateSettings({ showShipAvatar: false, planColumns: 'single' })
     configHelper.updateSettings({ defaultRank: 3 })
     assert.equal(window.config.get(configHelper.KEY_SETTINGS).showShipAvatar, false)
+    assert.equal(window.config.get(configHelper.KEY_SETTINGS).planColumns, 'single')
     assert.equal(window.config.get(configHelper.KEY_SETTINGS).defaultRank, 3)
+    // Invalid planColumns passed to updateSettings falls back to default
+    configHelper.updateSettings({ planColumns: 'invalid' })
+    assert.equal(window.config.get(configHelper.KEY_SETTINGS).planColumns, 'double')
   })
 
   it('normalizes and persists dockRemodelPrefs cleanly', () => {
@@ -887,7 +897,7 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
   it('resets PlanSettings to DEFAULT_SETTINGS and renders NonIdealState for empty RemodelCosts', () => {
     const PlanSettings = loadDist('utils/components/plan-settings', { fresh: true })
     const settingsComp = new PlanSettings({
-      settings: { defaultRank: 2, defaultIsFlagship: false, defaultIsMVP: true, showShipAvatar: false },
+      settings: { defaultRank: 2, defaultIsFlagship: false, defaultIsMVP: true, showShipAvatar: false, planColumns: 'single' },
       onSave: () => {},
     })
     settingsComp.state.savedNotice = true
@@ -896,6 +906,7 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
     assert.equal(settingsComp.state.defaultIsFlagship, true)
     assert.equal(settingsComp.state.defaultIsMVP, false)
     assert.equal(settingsComp.state.showShipAvatar, true)
+    assert.equal(settingsComp.state.planColumns, 'double')
     assert.equal(settingsComp.state.savedNotice, false)
     settingsComp.componentWillUnmount()
 
@@ -1862,7 +1873,7 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
 
     const savedSettings = []
     const settingsComp = new PlanSettings({
-      settings: { defaultRank: 0, defaultIsFlagship: true, defaultIsMVP: false, showShipAvatar: true },
+      settings: { defaultRank: 0, defaultIsFlagship: true, defaultIsMVP: false, showShipAvatar: true, planColumns: 'double' },
       onSave: s => savedSettings.push(s),
       plans: {},
       orphanInfo: {
@@ -1878,6 +1889,7 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
     settingsComp.handleFlagshipChange({ target: { checked: false } })
     settingsComp.handleMVPChange({ target: { checked: true } })
     settingsComp.handleAvatarToggle({ target: { checked: false } })
+    settingsComp.handlePlanColumnsChange('single')
 
     const timers = []
     const origSetTimeout = global.setTimeout
@@ -1893,6 +1905,7 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
         defaultIsFlagship: false,
         defaultIsMVP: true,
         showShipAvatar: false,
+        planColumns: 'single',
       })
       // Re-saving clears previous timer
       settingsComp.handleSave()
@@ -2336,6 +2349,14 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
     })
     assert.deepEqual(rcMapped.equips, { 129: { levels: [10], equippedCount: 1, lockedCount: 0 } })
     assert.strictEqual(rcMapped.$equips, $equips)
+    assert.equal(rcMapped.planColumns, 'double')
+
+    const rcMappedSingle = capturedRcMap({
+      const: { $ships: yura$Ships, $equips },
+      info: { ships: {}, equips: {}, resources: [], useitems: {} },
+      config: { plugin: { 'poi-plugin-leveling-plan': { settings: { planColumns: 'single' } } } },
+    })
+    assert.equal(rcMappedSingle.planColumns, 'single')
 
     const sharedRc = new RemodelCosts({
       hasActivePlans: true,

@@ -29,6 +29,7 @@ import {
   hasEquipmentInCost,
 } from '../../utils/kaisou-cost'
 import { formatEquipDemandList } from './plan-item'
+import { FONT_SIZE } from './ui-styles'
 import { MAX_LEVEL } from '../../utils/constants'
 
 const { __ } = window.i18n['poi-plugin-leveling-plan']
@@ -222,7 +223,7 @@ class PlanForm extends Component {
         onClose={onHide}
         title={title}
         className="lp-dialog"
-        style={{ width: 640, maxWidth: '94vw' }}
+        style={{ width: '94vw', maxWidth: 640 }}
       >
         <DialogBody>
           {errors.length > 0 && (
@@ -240,10 +241,9 @@ class PlanForm extends Component {
             helperText={editingPlan && !isFarming ? __('Cannot change ship in existing plan') : null}
           >
             {isFarming && (
-              <div style={{ marginBottom: 8 }}>
+              <div style={{ marginBottom: 8, maxWidth: '100%', overflowX: 'auto' }}>
                 <ButtonGroup>
                   <Button
-                    size="small"
                     active={selectionMode === 'shipName'}
                     intent={selectionMode === 'shipName' ? Intent.PRIMARY : Intent.NONE}
                     onClick={() => this.setState({ selectionMode: 'shipName' })}
@@ -251,7 +251,6 @@ class PlanForm extends Component {
                     {__('By Ship Name')}
                   </Button>
                   <Button
-                    size="small"
                     active={selectionMode === 'equipment'}
                     intent={selectionMode === 'equipment' ? Intent.PRIMARY : Intent.NONE}
                     onClick={() => this.setState({ selectionMode: 'equipment' })}
@@ -268,7 +267,7 @@ class PlanForm extends Component {
               />
             )}
             {isFarming && selectionMode === 'equipment' && (
-              <div style={{ height: 340 }}>
+              <div style={{ height: 'clamp(340px, 50vh, 380px)', overflowY: 'auto' }}>
                 <EquipShipSelector
                   selectedTargets={selectedTargets}
                   onChange={targets => this.setState({ selectedTargets: targets })}
@@ -285,7 +284,7 @@ class PlanForm extends Component {
           </FormGroup>
 
           {!isFarming && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 12 }}>
               <FormGroup label={__('Start Level')}>
                 <NumericInput
                   fill
@@ -350,10 +349,10 @@ class PlanForm extends Component {
               <div style={{ fontWeight: 600, marginBottom: 4 }}>
                 {__('Planned remodel will consume the following equipment')}
               </div>
-              <div style={{ fontSize: 12, marginBottom: 4 }}>
+              <div style={{ fontSize: FONT_SIZE.caption, marginBottom: 4 }}>
                 {equipPreviewList.map(eq => eq.displayText).join(', ')}
               </div>
-              <div style={{ fontSize: 11, color: 'var(--lp-text-muted)' }}>
+              <div style={{ fontSize: FONT_SIZE.caption, color: 'var(--lp-text-muted)' }}>
                 {__('The plugin will NOT consume equipment automatically')}
               </div>
             </Callout>

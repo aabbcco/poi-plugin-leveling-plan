@@ -28,6 +28,7 @@ const MINI_WIDTH = 96
 const HeaderBannerFrame = styled.div`
   position: relative;
   flex-shrink: 0;
+  align-self: flex-start;
   overflow: hidden;
   width: ${HEADER_WIDTH}px;
   height: ${HEADER_HEIGHT}px;
@@ -35,7 +36,7 @@ const HeaderBannerFrame = styled.div`
   margin-right: -10px;
   pointer-events: none;
 
-  @media (max-width: 520px) {
+  @container lp-card (max-width: 520px) {
     width: 112px;
     margin-right: -6px;
   }
@@ -50,7 +51,7 @@ const MiniFrame = styled.div`
   border-radius: 3px;
   pointer-events: none;
 
-  @media (max-width: 620px) {
+  @container lp (max-width: 620px) {
     width: 76px;
   }
 `

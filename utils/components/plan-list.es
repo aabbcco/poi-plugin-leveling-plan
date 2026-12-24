@@ -3,6 +3,7 @@ import { Button, ButtonGroup, NonIdealState } from '@blueprintjs/core'
 import { connect } from 'react-redux'
 import _ from 'lodash'
 import PlanItem from './plan-item'
+import { PlanCardGrid } from './ui-styles'
 import {
   allPlanDetailsSelector,
   activePlanDetailsSelector,
@@ -43,6 +44,7 @@ class PlanList extends Component {
       $equips,
       kaisouMaterials,
       showShipAvatar,
+      planColumns = 'double',
     } = this.props
 
     const displayPlans = activeFilter === 'all'
@@ -51,24 +53,21 @@ class PlanList extends Component {
 
     return (
       <div>
-        <div style={{ marginBottom: 10 }}>
+        <div style={{ marginBottom: 10, maxWidth: '100%', overflowX: 'auto' }}>
           <ButtonGroup>
             <Button
-              size="small"
               active={activeFilter === 'active'}
               onClick={() => this.handleFilterSelect('active')}
             >
               {__('Active')} ({activePlans.length})
             </Button>
             <Button
-              size="small"
               active={activeFilter === 'completed'}
               onClick={() => this.handleFilterSelect('completed')}
             >
               {__('Completed')} ({completedPlans.length})
             </Button>
             <Button
-              size="small"
               active={activeFilter === 'all'}
               onClick={() => this.handleFilterSelect('all')}
             >
@@ -84,22 +83,24 @@ class PlanList extends Component {
             className="lp-empty-state"
           />
         ) : (
-          displayPlans.map(plan => (
-            <PlanItem
-              key={plan.id}
-              planDetail={plan}
-              onEdit={onEdit}
-              onDelete={onDelete}
-              onComplete={onComplete}
-              $ships={$ships}
-              resources={resources}
-              useitems={useitems}
-              equips={equips}
-              $equips={$equips}
-              kaisouMaterials={kaisouMaterials}
-              showShipAvatar={showShipAvatar}
-            />
-          ))
+          <PlanCardGrid $columns={planColumns}>
+            {displayPlans.map(plan => (
+              <PlanItem
+                key={plan.id}
+                planDetail={plan}
+                onEdit={onEdit}
+                onDelete={onDelete}
+                onComplete={onComplete}
+                $ships={$ships}
+                resources={resources}
+                useitems={useitems}
+                equips={equips}
+                $equips={$equips}
+                kaisouMaterials={kaisouMaterials}
+                showShipAvatar={showShipAvatar}
+              />
+            ))}
+          </PlanCardGrid>
         )}
       </div>
     )
@@ -117,6 +118,7 @@ const mapStateToProps = (state) => ({
   $equips: $equipmentsSelector(state),
   kaisouMaterials: kaisouMaterialsSelector(state),
   showShipAvatar: planSettingsSelector(state).showShipAvatar,
+  planColumns: planSettingsSelector(state).planColumns,
 })
 
 export default connect(mapStateToProps)(PlanList)

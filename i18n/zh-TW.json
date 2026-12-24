@@ -221,5 +221,8 @@
   "Shared inventory across plans": "多計劃共享同一庫存，全域缺口以合計口徑為準",
   "Equipped (excluded)": "已裝備（未計入）",
   "Locked (excluded)": "已鎖定（未計入）",
-  "Equipment shortage for next remodel": "下一步改裝所需裝備不足"
+  "Equipment shortage for next remodel": "下一步改裝所需裝備不足",
+  "Plan Layout": "計劃佈局",
+  "Single Column": "單欄",
+  "Two Columns": "雙欄"
 }

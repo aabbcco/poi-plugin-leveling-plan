@@ -2,6 +2,7 @@ import React, { Component } from 'react'
 import { Button, InputGroup, Menu, MenuItem, Tag, Tab, Tabs, Popover, Icon, Intent } from '@blueprintjs/core'
 import { EXP_BY_POI_DB, frequentMaps, WORLD_NAMES } from '../../utils/constants'
 import { formatMapName } from '../../utils/plan-helpers'
+import { FONT_SIZE } from './ui-styles'
 
 const { __ } = window.i18n['poi-plugin-leveling-plan']
 
@@ -57,14 +58,13 @@ class MapSelector extends Component {
       : null
 
     return (
-      <div style={{ minWidth: 280, padding: 8 }}>
+      <div style={{ minWidth: 'min(280px, calc(100vw - 32px))', padding: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-          <strong style={{ fontSize: 13 }}>{__('Select maps')}</strong>
-          <Button variant="minimal" size="small" icon="cross" aria-label={__('Cancel')} onClick={this.closePopover} />
+          <strong style={{ fontSize: FONT_SIZE.body }}>{__('Select maps')}</strong>
+          <Button variant="minimal" icon="cross" aria-label={__('Cancel')} onClick={this.closePopover} />
         </div>
         <div style={{ marginBottom: 8 }}>
           <InputGroup
-            size="small"
             leftIcon="search"
             placeholder={__('Search map')}
             value={searchQuery}
@@ -153,6 +153,7 @@ class MapSelector extends Component {
           }))}
           minimal
           placement="bottom-start"
+          popoverClassName="lp-popover"
           content={this.state.isOpen ? this.renderPopoverContent() : undefined}
           targetTagName="div"
         >

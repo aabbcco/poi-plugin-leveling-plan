@@ -221,5 +221,8 @@
   "Shared inventory across plans": "Plans share one inventory; global shortage follows the totals view",
   "Equipped (excluded)": "Equipped (excluded)",
   "Locked (excluded)": "Locked (excluded)",
-  "Equipment shortage for next remodel": "Equipment shortage for next remodel"
+  "Equipment shortage for next remodel": "Equipment shortage for next remodel",
+  "Plan Layout": "Plan Layout",
+  "Single Column": "Single Column",
+  "Two Columns": "Two Columns"
 }

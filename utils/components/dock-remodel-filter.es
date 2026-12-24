@@ -98,7 +98,6 @@ const OptionGroup = ({ title, options, value, onChange }) => (
           <FilterCardButton
             key={opt.key}
             type="button"
-            $compact
             $checked={isChecked}
             aria-pressed={isChecked}
             onClick={() => onChange(opt.key)}
@@ -115,7 +114,6 @@ export const DockRemodelSuperTypeBar = ({
   $shipTypes,
   selectedStypes,
   onStypesChange,
-  compact = true,
 }) => {
   const allIds = getAllStypeIds($shipTypes)
   const effective = selectedStypes === null ? allIds : selectedStypes
@@ -125,7 +123,6 @@ export const DockRemodelSuperTypeBar = ({
     <FilterCardGrid>
       <FilterCardButton
         type="button"
-        $compact={compact}
         $checked={allChecked}
         aria-pressed={allChecked}
         onClick={() => onStypesChange(toggleAllStypes(selectedStypes))}
@@ -138,7 +135,6 @@ export const DockRemodelSuperTypeBar = ({
           <FilterCardButton
             key={cat.name}
             type="button"
-            $compact={compact}
             $checked={isChecked}
             aria-pressed={isChecked}
             onClick={() => onStypesChange(toggleSuperType(selectedStypes, cat.id, allIds))}
@@ -159,7 +155,6 @@ DockRemodelSuperTypeBar.propTypes = {
   $shipTypes: PropTypes.object,
   selectedStypes: PropTypes.array,
   onStypesChange: PropTypes.func.isRequired,
-  compact: PropTypes.bool,
 }
 
 export const DockRemodelFilterPopover = ({
@@ -188,7 +183,7 @@ export const DockRemodelFilterPopover = ({
       <div>
         <FilterSectionTitle>
           <span>{__('Ship Type Categories')}</span>
-          <Button size="small" variant="minimal" intent={Intent.WARNING} onClick={onResetAll}>
+          <Button variant="minimal" intent={Intent.WARNING} onClick={onResetAll}>
             {__('Reset Filters')}
           </Button>
         </FilterSectionTitle>
@@ -196,7 +191,6 @@ export const DockRemodelFilterPopover = ({
           $shipTypes={$shipTypes}
           selectedStypes={selectedStypes}
           onStypesChange={onStypesChange}
-          compact={false}
         />
       </div>
 
@@ -214,7 +208,6 @@ export const DockRemodelFilterPopover = ({
                 <FilterCardButton
                   key={id}
                   type="button"
-                  $compact
                   $checked={isChecked}
                   aria-pressed={isChecked}
                   onClick={() => onStypesChange(toggleSingleStype(selectedStypes, id, allIds))}
@@ -231,7 +224,7 @@ export const DockRemodelFilterPopover = ({
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 150px), 1fr))', gap: 12 }}>
         <OptionGroup
           title={__('Fleet')}
           options={FLEET_OPTIONS}
@@ -244,7 +237,6 @@ export const DockRemodelFilterPopover = ({
           <FilterCardGrid>
             <FilterCardButton
               type="button"
-              $compact
               $checked={lockedFilter[0]}
               aria-pressed={lockedFilter[0]}
               onClick={() => onLockedFilterChange(toggleLockedOption(lockedFilter, 0))}
@@ -253,7 +245,6 @@ export const DockRemodelFilterPopover = ({
             </FilterCardButton>
             <FilterCardButton
               type="button"
-              $compact
               $checked={lockedFilter[1]}
               aria-pressed={lockedFilter[1]}
               onClick={() => onLockedFilterChange(toggleLockedOption(lockedFilter, 1))}
@@ -271,7 +262,7 @@ export const DockRemodelFilterPopover = ({
         />
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 12 }}>
         <OptionGroup
           title={__('Material Filter')}
           options={MATERIAL_OPTIONS}
@@ -298,7 +289,7 @@ export const DockRemodelFilterPopover = ({
       placement="bottom-end"
       popoverClassName="lp-popover"
     >
-      <Button size="small" icon="filter">
+      <Button icon="filter">
         {__('Filters')}
         {activeAdvancedFilterCount > 0 && (
           <Tag minimal round intent={Intent.PRIMARY} className="lp-tabular" style={{ marginLeft: 4 }}>

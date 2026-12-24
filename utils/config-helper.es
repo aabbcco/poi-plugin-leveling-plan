@@ -15,11 +15,14 @@ export const modifyPlans = (modify) => {
   config.set(KEY_PLANS, modify(oldPlans))
 }
 
+export const VALID_PLAN_COLUMNS = ['single', 'double']
+
 export const DEFAULT_SETTINGS = {
   defaultRank: 0,
   defaultIsFlagship: true,
   defaultIsMVP: false,
   showShipAvatar: true,
+  planColumns: 'double',
 }
 
 export const normalizeSettings = (raw) => {
@@ -30,6 +33,9 @@ export const normalizeSettings = (raw) => {
         result[key] = raw[key]
       }
     })
+  }
+  if (!VALID_PLAN_COLUMNS.includes(result.planColumns)) {
+    result.planColumns = DEFAULT_SETTINGS.planColumns
   }
   return result
 }
@@ -190,7 +196,7 @@ export const completePlan = (planId) => {
  * @param {object} settings - 设置对象
  */
 export const updateSettings = (settings) => {
-  modifySettings(oldSettings => ({
+  modifySettings(oldSettings => normalizeSettings({
     ...oldSettings,
     ...settings,
   }))

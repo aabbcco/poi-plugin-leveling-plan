@@ -21,6 +21,27 @@ import { addPlan, updatePlan, deletePlan, completePlan, updateSettings } from '.
 
 const { __ } = window.i18n['poi-plugin-leveling-plan']
 
+const findDetachedPluginWindow = (rootEl) => {
+  if (typeof process === 'undefined' || process.platform !== 'darwin') return null
+  const view = rootEl && rootEl.ownerDocument && rootEl.ownerDocument.defaultView
+  if (!view || !view.isWindowMode) return null
+  try {
+    /* eslint-disable-next-line global-require */
+    const remote = require('@electron/remote')
+    const BrowserWindow = remote && remote.BrowserWindow
+    if (!BrowserWindow || typeof BrowserWindow.getAllWindows !== 'function') return null
+    return BrowserWindow.getAllWindows().find((win) => (
+      win
+      && (typeof win.isDestroyed !== 'function' || !win.isDestroyed())
+      && win.webContents
+      && typeof win.webContents.getURL === 'function'
+      && win.webContents.getURL().endsWith('poi-plugin-leveling-plan')
+    )) || null
+  } catch (error) {
+    return null
+  }
+}
+
 const TabLabel = ({ label, count, intent }) => (
   <>
     <span>{label}</span>
@@ -53,6 +74,53 @@ export const LevelingPlanArea = connect(state => ({
     pendingDeleteId: null,
     prefillPlan: null,
     transferDialogTab: null,
+    isFullScreen: false,
+  }
+
+  rootEl = null
+
+  _detachedWindow = null
+
+  setRootRef = (el) => {
+    this.rootEl = el
+  }
+
+  handleEnterFullScreen = () => {
+    this.setState({ isFullScreen: true })
+  }
+
+  handleLeaveFullScreen = () => {
+    this.setState({ isFullScreen: false })
+  }
+
+  componentDidMount() {
+    const bw = findDetachedPluginWindow(this.rootEl)
+    if (!bw) return
+    this._detachedWindow = bw
+    const initialFullScreen = Boolean(
+      (typeof bw.isFullScreen === 'function' && bw.isFullScreen())
+      || (typeof bw.isSimpleFullScreen === 'function' && bw.isSimpleFullScreen())
+    )
+    if (initialFullScreen !== this.state.isFullScreen) {
+      this.setState({ isFullScreen: initialFullScreen })
+    }
+    if (typeof bw.on === 'function') {
+      bw.on('enter-full-screen', this.handleEnterFullScreen)
+      bw.on('leave-full-screen', this.handleLeaveFullScreen)
+    }
+  }
+
+  componentWillUnmount() {
+    const bw = this._detachedWindow
+    this._detachedWindow = null
+    if (!bw || (typeof bw.isDestroyed === 'function' && bw.isDestroyed())) return
+    const detach = typeof bw.removeListener === 'function'
+      ? bw.removeListener.bind(bw)
+      : (typeof bw.off === 'function' ? bw.off.bind(bw) : null)
+    if (detach) {
+      detach('enter-full-screen', this.handleEnterFullScreen)
+      detach('leave-full-screen', this.handleLeaveFullScreen)
+    }
   }
 
   handleTabChange = activeTab => {
@@ -180,6 +248,7 @@ export const LevelingPlanArea = connect(state => ({
       pendingDeleteId,
       prefillPlan,
       transferDialogTab,
+      isFullScreen,
     } = this.state
     const { plans, activePlansCount, farmingPlansCount, dockReadyCount } = this.props
 
@@ -188,11 +257,11 @@ export const LevelingPlanArea = connect(state => ({
       || (prefillPlan ? `prefill-${prefillPlan.shipId}-${prefillPlan.targetLevel}` : 'new')
 
     return (
-      <div id="leveling-plan">
+      <div id="leveling-plan" ref={this.setRootRef} className={isFullScreen ? 'lp-fullscreen' : undefined}>
         <PluginRoot>
           <link rel="stylesheet" href={join(__dirname, '..', 'assets', 'main.css')} />
 
-          <TopBar>
+          <TopBar className="lp-topbar">
             <Tabs
               id="leveling-plan-main-tabs"
               selectedTabId={activeTab}
@@ -215,12 +284,12 @@ export const LevelingPlanArea = connect(state => ({
               <Tab id="settings" title={__('Settings')} />
             </Tabs>
             {activeTab === 'plans' && (
-              <Button size="small" intent={Intent.PRIMARY} icon="plus" onClick={this.handleAddPlan} style={{ flexShrink: 0 }}>
+              <Button intent={Intent.PRIMARY} icon="plus" onClick={this.handleAddPlan} style={{ flexShrink: 0 }}>
                 {__('Add Plan')}
               </Button>
             )}
             {activeTab === 'farming' && (
-              <Button size="small" intent={Intent.PRIMARY} icon="plus" onClick={this.handleAddFarmingPlan} style={{ flexShrink: 0 }}>
+              <Button intent={Intent.PRIMARY} icon="plus" onClick={this.handleAddFarmingPlan} style={{ flexShrink: 0 }}>
                 {__('Add Farming Plan')}
               </Button>
             )}
@@ -271,6 +340,7 @@ export const LevelingPlanArea = connect(state => ({
           />
 
           <Alert
+            className="lp-dialog lp-alert"
             isOpen={pendingDeleteId !== null}
             icon="trash"
             intent={Intent.DANGER}

@@ -7,9 +7,10 @@ import {
   remodelCostsSummarySelector,
   equipInventorySelector,
   $equipmentsSelector,
+  planSettingsSelector,
 } from '../../utils/selectors'
 import { RemodelCostDisplay, buildCostSummaryItems, CostSummaryGrid } from './plan-item'
-import { SectionCard } from './ui-styles'
+import { SectionCard, PlanCardGrid, FONT_SIZE } from './ui-styles'
 
 const { __ } = window.i18n['poi-plugin-leveling-plan']
 const EMPTY_ARRAY = []
@@ -26,6 +27,7 @@ class RemodelCosts extends Component {
       useitems,
       equips = EMPTY_OBJECT,
       $equips = EMPTY_OBJECT,
+      planColumns = 'double',
     } = this.props
 
     if (!hasActivePlans) {
@@ -46,7 +48,7 @@ class RemodelCosts extends Component {
       <div>
         <SectionCard elevation={0}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-            <strong style={{ fontSize: 13 }}>{__('Total Remodel Cost')}</strong>
+            <strong style={{ fontSize: FONT_SIZE.body }}>{__('Total Remodel Cost')}</strong>
             {shortCount > 0 && (
               <Tag minimal intent={Intent.DANGER} className="lp-tabular">
                 {__('Shortage')}: {shortCount}
@@ -56,51 +58,53 @@ class RemodelCosts extends Component {
           {hasAnyCost ? (
             <CostSummaryGrid items={summaryItems} />
           ) : (
-            <span style={{ color: 'var(--lp-text-subtle)', fontSize: 12 }}>
+            <span style={{ color: 'var(--lp-text-subtle)', fontSize: FONT_SIZE.caption }}>
               {__('No remodel required')}
             </span>
           )}
         </SectionCard>
 
-        {planCosts.map(pc => (
-          <SectionCard key={pc.id} elevation={0} style={{ marginBottom: 8 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                <strong style={{ fontSize: 14 }}>{pc.shipName}</strong>
-                <span className="lp-tabular" style={{ fontSize: 12, color: 'var(--lp-text-muted)' }}>
-                  Lv.{pc.currentLv} → Lv.{pc.targetLv}
+        <PlanCardGrid $columns={planColumns}>
+          {planCosts.map(pc => (
+            <SectionCard key={pc.id} elevation={0}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <strong style={{ fontSize: FONT_SIZE.body }}>{pc.shipName}</strong>
+                  <span className="lp-tabular" style={{ fontSize: FONT_SIZE.meta, color: 'var(--lp-text-muted)' }}>
+                    Lv.{pc.currentLv} → Lv.{pc.targetLv}
+                  </span>
                 </span>
-              </span>
-              <RemodelCostDisplay
-                cost={pc.totalCost}
-                resources={resources}
-                useitems={useitems}
-                equips={equips}
-                $equips={$equips}
-                scope="detail"
-              />
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-              {pc.steps.map((step, i) => {
-                const tag = (
-                  <Tag
-                    key={i}
-                    minimal
-                    intent={step.isDelayed ? Intent.WARNING : Intent.NONE}
-                    className="lp-tabular"
-                  >
-                    Lv.{step.level} → {step.toName}{step.isDelayed ? ' *' : ''}
-                  </Tag>
-                )
-                return step.isDelayed ? (
-                  <Tooltip key={i} content={__('Delayed remodel')}>
-                    {tag}
-                  </Tooltip>
-                ) : tag
-              })}
-            </div>
-          </SectionCard>
-        ))}
+                <RemodelCostDisplay
+                  cost={pc.totalCost}
+                  resources={resources}
+                  useitems={useitems}
+                  equips={equips}
+                  $equips={$equips}
+                  scope="detail"
+                />
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                {pc.steps.map((step, i) => {
+                  const tag = (
+                    <Tag
+                      key={i}
+                      minimal
+                      intent={step.isDelayed ? Intent.WARNING : Intent.NONE}
+                      className="lp-tabular"
+                    >
+                      Lv.{step.level} → {step.toName}{step.isDelayed ? ' *' : ''}
+                    </Tag>
+                  )
+                  return step.isDelayed ? (
+                    <Tooltip key={i} content={__('Delayed remodel')} popoverClassName="lp-popover lp-tooltip">
+                      {tag}
+                    </Tooltip>
+                  ) : tag
+                })}
+              </div>
+            </SectionCard>
+          ))}
+        </PlanCardGrid>
       </div>
     )
   }
@@ -118,6 +122,7 @@ const mapStateToProps = (state) => {
     useitems: _.get(state, 'info.useitems', EMPTY_OBJECT),
     equips: equipInventorySelector(state),
     $equips: $equipmentsSelector(state),
+    planColumns: planSettingsSelector(state).planColumns,
   }
 }
 

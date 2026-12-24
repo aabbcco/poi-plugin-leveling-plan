@@ -16,6 +16,7 @@ import {
 import { SlotitemIcon } from 'views/components/etc/icon'
 import Fuse from 'fuse.js'
 import { equipListSelector, $equipTypesSelector } from '../../utils/selectors'
+import { FONT_SIZE } from './ui-styles'
 import { MAX_LEVEL } from '../../utils/constants'
 
 const { __ } = window.i18n['poi-plugin-leveling-plan']
@@ -279,7 +280,6 @@ class EquipShipSelector extends Component {
       <div className="equip-ship-selector" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
         <div style={{ flexShrink: 0, marginBottom: 8 }}>
           <InputGroup
-            size="small"
             leftIcon="search"
             placeholder={__('Search equipment...')}
             value={search}
@@ -291,7 +291,7 @@ class EquipShipSelector extends Component {
               display: 'grid',
               gridTemplateColumns: 'repeat(auto-fill, minmax(60px, 1fr))',
               gap: 4,
-              maxHeight: 92,
+              maxHeight: 64,
               overflowY: 'auto',
             }}
           >
@@ -332,7 +332,7 @@ class EquipShipSelector extends Component {
           </div>
         </div>
 
-        <div style={{ flex: 1, overflowY: 'auto', minHeight: 0, marginBottom: 8 }}>
+        <div style={{ flex: 1, overflowY: 'auto', minHeight: 80, marginBottom: 8 }}>
           {sortedTypeIds.map(typeId => (
             <div key={typeId}>
               {groups[typeId].map(eq => {
@@ -346,7 +346,7 @@ class EquipShipSelector extends Component {
                       <div className="equip-icon-wrapper" style={{ width: 32, height: 32 }}>
                         <SlotitemIcon slotitemId={eq.iconId} />
                       </div>
-                      <span style={{ flex: 1, fontSize: 13 }}>{eq.name}</span>
+                      <span style={{ flex: 1, fontSize: FONT_SIZE.body }}>{eq.name}</span>
                       <Tag minimal round>{eq.ships.length}</Tag>
                       <Icon icon={isExpanded ? 'chevron-up' : 'chevron-down'} />
                     </div>
@@ -360,7 +360,9 @@ class EquipShipSelector extends Component {
                               key={`${s.shipId}-${s.providerId}`}
                               style={{
                                 display: 'flex',
+                                flexWrap: 'wrap',
                                 alignItems: 'center',
+                                minHeight: 36,
                                 padding: '3px 6px',
                                 marginBottom: 2,
                                 background: isChecked ? 'var(--lp-primary-soft)' : 'transparent',
@@ -374,14 +376,13 @@ class EquipShipSelector extends Component {
                                   s.shipId, s.shipName, s.providerId, s.providerName
                                 )}
                                 label={s.shipName || s.providerName}
-                                style={{ flex: 1, margin: 0, fontSize: 12 }}
+                                style={{ flex: '1 1 120px', minWidth: 0, margin: 0, fontSize: FONT_SIZE.meta }}
                               />
                               <Tag minimal className="lp-tabular">Lv.{s.level}</Tag>
                               {isChecked && (
-                                <div style={{ width: 58, flexShrink: 0 }}>
+                                <div style={{ width: 68, flexShrink: 0 }}>
                                   <NumericInput
                                     fill
-                                    size="small"
                                     buttonPosition="none"
                                     value={target && target.targetLevel !== '' ? String(target.targetLevel) : ''}
                                     onValueChange={(_, valueAsString) => this.handleTargetLevelChange(s.shipId, valueAsString)}
@@ -409,14 +410,13 @@ class EquipShipSelector extends Component {
 
         {selectedTargetList.length > 0 && (
           <div style={{ flexShrink: 0, borderTop: '1px solid var(--lp-divider)', paddingTop: 8 }}>
-            <div style={{ display: 'flex', alignItems: 'center', marginBottom: 6, gap: 6 }}>
-              <strong style={{ fontSize: 12 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', marginBottom: 6, gap: 6 }}>
+              <strong style={{ fontSize: FONT_SIZE.meta }}>
                 {__('Selected')} ({selectedTargetList.length}):
               </strong>
-              <div style={{ width: 84, flexShrink: 0 }}>
+              <div style={{ width: 104, flexShrink: 0 }}>
                 <NumericInput
                   fill
-                  size="small"
                   buttonPosition="none"
                   value={batchLevel}
                   onValueChange={(_, valueAsString) => this.setState({ batchLevel: valueAsString })}
@@ -425,11 +425,11 @@ class EquipShipSelector extends Component {
                   max={MAX_LEVEL}
                 />
               </div>
-              <Button size="small" onClick={this.handleApplyBatchLevel} disabled={!batchLevel}>
+              <Button onClick={this.handleApplyBatchLevel} disabled={!batchLevel}>
                 {__('Apply All')}
               </Button>
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, maxHeight: 56, overflowY: 'auto' }}>
               {selectedTargetList.map(t => (
                 <Tag
                   key={t.shipMasterId}

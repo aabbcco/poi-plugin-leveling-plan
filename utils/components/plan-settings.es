@@ -6,6 +6,7 @@ import {
   HTMLSelect,
   Switch,
   Button,
+  ButtonGroup,
   HTMLTable,
   InputGroup,
   Tag,
@@ -26,7 +27,7 @@ import { DEFAULT_SETTINGS, deletePlans } from '../../utils/config-helper'
 import { expLevel, expPercent, EXP_BY_POI_DB } from '../../utils/constants'
 import { getMapExp } from '../../utils/exp-calculator'
 import { formatMapName } from '../../utils/plan-helpers'
-import { SectionCard, SyncGrid } from './ui-styles'
+import { SectionCard, SyncGrid, TableWrap, FONT_SIZE } from './ui-styles'
 
 const { __ } = window.i18n['poi-plugin-leveling-plan']
 
@@ -69,7 +70,7 @@ const MapExperienceOverview = ({ personalStats }) => {
   return (
     <div>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10 }}>
-        <strong style={{ fontSize: 13 }}>{__('Map Experience Overview')}</strong>
+        <strong style={{ fontSize: FONT_SIZE.body }}>{__('Map Experience Overview')}</strong>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
           <Switch
             checked={personalOnly}
@@ -78,17 +79,16 @@ const MapExperienceOverview = ({ personalStats }) => {
             style={{ marginBottom: 0 }}
           />
           <InputGroup
-            size="small"
             leftIcon="search"
             placeholder={__('Search map')}
             value={search}
             onChange={e => setSearch(e.target.value)}
-            style={{ width: 150 }}
+            style={{ width: 150, maxWidth: '100%' }}
           />
         </div>
       </div>
 
-      <div style={{ maxHeight: 360, overflowY: 'auto' }}>
+      <TableWrap style={{ maxHeight: 360 }} tabIndex={0} role="region" aria-label={__('Map Experience Overview')}>
         <HTMLTable compact striped interactive style={{ width: '100%' }} className="lp-tabular">
           <thead>
             <tr>
@@ -109,14 +109,16 @@ const MapExperienceOverview = ({ personalStats }) => {
             ) : rows.map(row => (
               <tr key={row.mapId}>
                 <td><strong>{row.mapName}</strong></td>
-                <td style={{ textAlign: 'right', color: 'var(--lp-text-muted)' }}>{row.presetExp}</td>
+                <td style={{ textAlign: 'right', color: 'var(--lp-text-muted)' }}>
+                  <span className="lp-nowrap">{row.presetExp}</span>
+                </td>
                 <td style={{ textAlign: 'right', color: row.isPersonal ? 'var(--lp-warning)' : 'var(--lp-text-subtle)', fontWeight: row.isPersonal ? 600 : 400 }}>
-                  {row.hasPersonalData ? row.personalExp : __('No personal data')}
+                  {row.hasPersonalData ? <span className="lp-nowrap">{row.personalExp}</span> : __('No personal data')}
                 </td>
                 <td style={{ textAlign: 'right', color: row.samplesInsufficient ? 'var(--lp-danger)' : 'var(--lp-text-muted)' }}>
-                  {row.count}
+                  <span className="lp-nowrap">{row.count}</span>
                   {row.samplesInsufficient && (
-                    <span style={{ fontSize: 11 }}> ({__('Samples Insufficient')})</span>
+                    <span style={{ fontSize: FONT_SIZE.caption }}> ({__('Samples Insufficient')})</span>
                   )}
                 </td>
                 <td style={{ textAlign: 'center' }}>
@@ -132,7 +134,7 @@ const MapExperienceOverview = ({ personalStats }) => {
             ))}
           </tbody>
         </HTMLTable>
-      </div>
+      </TableWrap>
     </div>
   )
 }
@@ -184,10 +186,10 @@ const SyncCard = ({ title, meta: propsMeta, syncFnName, stats }) => {
   return (
     <SectionCard elevation={0} style={{ marginBottom: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-        <strong style={{ fontSize: 13 }}>{title}</strong>
+        <strong style={{ fontSize: FONT_SIZE.body }}>{title}</strong>
         {statusTag}
       </div>
-      <div className="lp-tabular" style={{ fontSize: 12, color: 'var(--lp-text-muted)', display: 'flex', flexDirection: 'column', gap: 3 }}>
+      <div className="lp-tabular" style={{ fontSize: FONT_SIZE.meta, color: 'var(--lp-text-muted)', display: 'flex', flexDirection: 'column', gap: 3 }}>
         <div>{__('Last sync')}: {formatTime(meta ? meta.updated_at : null)}</div>
         <div>
           {stats.map(({ label, key }, idx) => (
@@ -199,10 +201,10 @@ const SyncCard = ({ title, meta: propsMeta, syncFnName, stats }) => {
         </div>
       </div>
       {result && !result.success && result.error && (
-        <div style={{ fontSize: 12, color: 'var(--lp-danger)' }}>{result.error}</div>
+        <div style={{ fontSize: FONT_SIZE.meta, color: 'var(--lp-danger)' }}>{result.error}</div>
       )}
       <div style={{ marginTop: 'auto', paddingTop: 2 }}>
-        <Button size="small" icon="refresh" loading={syncing} onClick={handleSync}>
+        <Button icon="refresh" loading={syncing} onClick={handleSync}>
           {syncing ? __('Syncing...') : __('Sync Now')}
         </Button>
       </div>
@@ -234,6 +236,7 @@ class PlanSettings extends Component {
       defaultIsFlagship: settings.defaultIsFlagship,
       defaultIsMVP: settings.defaultIsMVP,
       showShipAvatar: settings.showShipAvatar,
+      planColumns: settings.planColumns || DEFAULT_SETTINGS.planColumns,
       savedNotice: false,
       showOrphanDetails: false,
       showCleanupAlert: false,
@@ -271,13 +274,18 @@ class PlanSettings extends Component {
     this.setState({ showShipAvatar: e.target.checked })
   }
 
+  handlePlanColumnsChange = (planColumns) => {
+    this.setState({ planColumns })
+  }
+
   handleSave = () => {
-    const { defaultRank, defaultIsFlagship, defaultIsMVP, showShipAvatar } = this.state
+    const { defaultRank, defaultIsFlagship, defaultIsMVP, showShipAvatar, planColumns } = this.state
     this.props.onSave({
       defaultRank,
       defaultIsFlagship,
       defaultIsMVP,
       showShipAvatar,
+      planColumns,
     })
     if (this.savedTimer) {
       clearTimeout(this.savedTimer)
@@ -370,6 +378,7 @@ class PlanSettings extends Component {
       defaultIsFlagship,
       defaultIsMVP,
       showShipAvatar,
+      planColumns,
       savedNotice,
       showOrphanDetails,
       showCleanupAlert,
@@ -390,8 +399,8 @@ class PlanSettings extends Component {
         <SectionCard elevation={0}>
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 12 }}>
             <div>
-              <strong style={{ fontSize: 13 }}>{__('Default Battle Conditions')}</strong>
-              <div style={{ fontSize: 12, color: 'var(--lp-text-subtle)', marginTop: 2 }}>
+              <strong style={{ fontSize: FONT_SIZE.body }}>{__('Default Battle Conditions')}</strong>
+              <div style={{ fontSize: FONT_SIZE.caption, color: 'var(--lp-text-subtle)', marginTop: 2 }}>
                 {__('These settings affect sortie calculations for all plans')}
               </div>
             </div>
@@ -400,7 +409,7 @@ class PlanSettings extends Component {
             </Tag>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12, alignItems: 'end' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 170px), 1fr))', gap: 12, alignItems: 'end' }}>
             <FormGroup label={__('Battle Result')} style={{ marginBottom: 0 }}>
               <HTMLSelect
                 fill
@@ -426,23 +435,44 @@ class PlanSettings extends Component {
             />
           </div>
 
-          <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--lp-divider)' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--lp-divider)' }}>
             <Switch
               checked={showShipAvatar}
               onChange={this.handleAvatarToggle}
               label={__('Show Ship Avatar Banner')}
               style={{ marginBottom: 0 }}
             />
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, maxWidth: '100%' }}>
+              <span style={{ fontSize: FONT_SIZE.meta, color: 'var(--lp-text-muted)' }}>{__('Plan Layout')}</span>
+              <div style={{ maxWidth: '100%', overflowX: 'auto' }}>
+                <ButtonGroup>
+                  <Button
+                    active={planColumns === 'single'}
+                    intent={planColumns === 'single' ? Intent.PRIMARY : Intent.NONE}
+                    onClick={() => this.handlePlanColumnsChange('single')}
+                  >
+                    {__('Single Column')}
+                  </Button>
+                  <Button
+                    active={planColumns === 'double'}
+                    intent={planColumns === 'double' ? Intent.PRIMARY : Intent.NONE}
+                    onClick={() => this.handlePlanColumnsChange('double')}
+                  >
+                    {__('Two Columns')}
+                  </Button>
+                </ButtonGroup>
+              </div>
+            </div>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--lp-divider)' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--lp-divider)' }}>
             {savedNotice && (
               <Tag minimal intent={Intent.SUCCESS} icon="tick">{__('Saved')}</Tag>
             )}
-            <Button size="small" onClick={this.handleReset}>
+            <Button onClick={this.handleReset}>
               {__('Reset to Default')}
             </Button>
-            <Button size="small" intent={Intent.PRIMARY} onClick={this.handleSave}>
+            <Button intent={Intent.PRIMARY} onClick={this.handleSave}>
               {__('Save Settings')}
             </Button>
           </div>
@@ -450,13 +480,13 @@ class PlanSettings extends Component {
 
         <SectionCard elevation={0}>
           <div style={{ marginBottom: 10 }}>
-            <strong style={{ fontSize: 13 }}>{__('Plan Data Management')}</strong>
+            <strong style={{ fontSize: FONT_SIZE.body }}>{__('Plan Data Management')}</strong>
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <div style={{ fontSize: 12, fontWeight: 600 }}>{__('Import & Export Plans (JSON)')}</div>
-              <div style={{ fontSize: 12, color: 'var(--lp-text-subtle)' }}>
+              <div style={{ fontSize: FONT_SIZE.meta, fontWeight: 600 }}>{__('Import & Export Plans (JSON)')}</div>
+              <div style={{ fontSize: FONT_SIZE.caption, color: 'var(--lp-text-subtle)' }}>
                 {__('Export or import leveling and farming plans as JSON')}
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
@@ -465,16 +495,14 @@ class PlanSettings extends Component {
                 <Tag minimal className="lp-tabular">{__('Farming')}: {planCounts.farming}</Tag>
               </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
               <Button
-                size="small"
                 icon="export"
                 onClick={() => this.props.onOpenTransfer && this.props.onOpenTransfer('export')}
               >
                 {__('Export JSON')}
               </Button>
               <Button
-                size="small"
                 icon="import"
                 onClick={() => this.props.onOpenTransfer && this.props.onOpenTransfer('import')}
               >
@@ -487,7 +515,7 @@ class PlanSettings extends Component {
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-                  <span style={{ fontSize: 12, fontWeight: 600 }}>{__('Clean Up Missing-Ship Plans')}</span>
+                  <span style={{ fontSize: FONT_SIZE.meta, fontWeight: 600 }}>{__('Clean Up Missing-Ship Plans')}</span>
                   {!orphanInfo.dockLoaded && (
                     <Tag minimal>{__('Waiting for dock data')}</Tag>
                   )}
@@ -505,14 +533,13 @@ class PlanSettings extends Component {
                     </Tag>
                   )}
                 </div>
-                <div style={{ fontSize: 12, color: 'var(--lp-text-subtle)' }}>
+                <div style={{ fontSize: FONT_SIZE.caption, color: 'var(--lp-text-subtle)' }}>
                   {__('Remove plans whose target ship is no longer in your dock')}
                 </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                 {canCleanup && (
                   <Button
-                    size="small"
                     icon={showOrphanDetails ? 'chevron-up' : 'chevron-down'}
                     onClick={this.handleToggleOrphanDetails}
                   >
@@ -520,7 +547,6 @@ class PlanSettings extends Component {
                   </Button>
                 )}
                 <Button
-                  size="small"
                   intent={Intent.DANGER}
                   icon="trash"
                   disabled={!canCleanup}
@@ -532,7 +558,12 @@ class PlanSettings extends Component {
             </div>
 
             <Collapse isOpen={showOrphanDetails && canCleanup}>
-              <div style={{ marginTop: 10, maxHeight: 220, overflowY: 'auto', border: '1px solid var(--lp-border)', borderRadius: 3 }}>
+              <TableWrap
+                style={{ marginTop: 10, maxHeight: 220, border: '1px solid var(--lp-border)', borderRadius: 3 }}
+                tabIndex={0}
+                role="region"
+                aria-label={__('Clean Up Missing-Ship Plans')}
+              >
                 <HTMLTable compact striped style={{ width: '100%' }} className="lp-tabular">
                   <thead>
                     <tr>
@@ -550,7 +581,7 @@ class PlanSettings extends Component {
                             {item.shipName || (item.shipMasterId ? `#${item.shipMasterId}` : item.id)}
                           </span>
                           {item.shipId !== null && (
-                            <span style={{ fontSize: 11, color: 'var(--lp-text-subtle)', marginLeft: 6 }}>
+                            <span style={{ fontSize: FONT_SIZE.caption, color: 'var(--lp-text-subtle)', marginLeft: 6 }}>
                               ID: {item.shipId}
                             </span>
                           )}
@@ -561,7 +592,7 @@ class PlanSettings extends Component {
                             <Tag minimal style={{ marginLeft: 6 }}>{__('Farming')}</Tag>
                           )}
                         </td>
-                        <td>{item.targetLevel !== null ? `Lv.${item.targetLevel}` : '-'}</td>
+                        <td>{item.targetLevel !== null ? <span className="lp-nowrap">Lv.{item.targetLevel}</span> : '-'}</td>
                         <td style={{ color: 'var(--lp-text-muted)' }}>
                           {(item.maps || []).map(formatMapName).join(', ') || '-'}
                         </td>
@@ -572,12 +603,13 @@ class PlanSettings extends Component {
                     ))}
                   </tbody>
                 </HTMLTable>
-              </div>
+              </TableWrap>
             </Collapse>
           </div>
         </SectionCard>
 
         <Alert
+          className="lp-dialog lp-alert"
           isOpen={showCleanupAlert}
           icon="trash"
           intent={Intent.DANGER}

@@ -26,7 +26,7 @@ const ShipList = styled.ul`
   height: 24em;
   max-height: calc(100vh - 14em);
   overflow-y: auto;
-  width: 20em;
+  width: min(20em, calc(100vw - 140px));
 
   span {
     cursor: pointer;
@@ -147,7 +147,6 @@ class ShipSelectorMenu extends Component {
     return (
       <Wrapper>
         <InputGroup
-          size="small"
           leftIcon="search"
           value={query}
           placeholder={__('Search')}
@@ -156,7 +155,6 @@ class ShipSelectorMenu extends Component {
           rightElement={query ? (
             <Button
               variant="minimal"
-              size="small"
               onClick={this.handleClear}
               intent={Intent.WARNING}
               icon={<Icon icon="cross" />}
@@ -216,6 +214,7 @@ class ShipSelectorImpl extends Component {
         content={<ShipSelectorMenu ships={ships} onSelect={this.handleSelect} mode={mode} />}
         disabled={disabled}
         placement="bottom-start"
+        popoverClassName="lp-popover"
         targetTagName="div"
       >
         <Button

@@ -48,6 +48,7 @@ import {
   FilterRow,
   DockShipGrid,
   DockShipCard,
+  FONT_SIZE,
 } from './ui-styles'
 
 const { __ } = window.i18n['poi-plugin-leveling-plan']
@@ -418,35 +419,33 @@ class DockRemodelList extends Component {
       <div>
         <FilterBar>
           <FilterRow style={{ justifyContent: 'space-between' }}>
-            <ButtonGroup>
-              <Button
-                size="small"
-                active={statusFilter === 'all'}
-                onClick={() => this.updateFilterState({ statusFilter: 'all' })}
-              >
-                {__('All')} ({allCount})
-              </Button>
-              <Button
-                size="small"
-                active={statusFilter === 'ready'}
-                intent={statusFilter === 'ready' ? Intent.SUCCESS : Intent.NONE}
-                onClick={() => this.updateFilterState({ statusFilter: 'ready' })}
-              >
-                {__('Ready')} ({readyCount})
-              </Button>
-              <Button
-                size="small"
-                active={statusFilter === 'upcoming'}
-                intent={statusFilter === 'upcoming' ? Intent.PRIMARY : Intent.NONE}
-                onClick={() => this.updateFilterState({ statusFilter: 'upcoming' })}
-              >
-                {__('Upcoming')} ({upcomingCount})
-              </Button>
-            </ButtonGroup>
+            <div style={{ maxWidth: '100%', overflowX: 'auto' }}>
+              <ButtonGroup>
+                <Button
+                  active={statusFilter === 'all'}
+                  onClick={() => this.updateFilterState({ statusFilter: 'all' })}
+                >
+                  {__('All')} ({allCount})
+                </Button>
+                <Button
+                  active={statusFilter === 'ready'}
+                  intent={statusFilter === 'ready' ? Intent.SUCCESS : Intent.NONE}
+                  onClick={() => this.updateFilterState({ statusFilter: 'ready' })}
+                >
+                  {__('Ready')} ({readyCount})
+                </Button>
+                <Button
+                  active={statusFilter === 'upcoming'}
+                  intent={statusFilter === 'upcoming' ? Intent.PRIMARY : Intent.NONE}
+                  onClick={() => this.updateFilterState({ statusFilter: 'upcoming' })}
+                >
+                  {__('Upcoming')} ({upcomingCount})
+                </Button>
+              </ButtonGroup>
+            </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '1 1 200px', justifyContent: 'flex-end', minWidth: 0 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, flex: '1 1 200px', justifyContent: 'flex-end', minWidth: 0 }}>
               <InputGroup
-                size="small"
                 leftIcon="search"
                 value={query}
                 placeholder={__('Search ship name or remodel...')}
@@ -455,7 +454,6 @@ class DockRemodelList extends Component {
                 rightElement={query ? (
                   <Button
                     variant="minimal"
-                    size="small"
                     icon="cross"
                     aria-label={__('Reset Filters')}
                     onClick={() => this.updateFilterState({ query: '' })}
@@ -494,7 +492,6 @@ class DockRemodelList extends Component {
               minimal
               value={prefs.sortBy}
               onChange={e => updateDockRemodelPrefs({ sortBy: e.target.value })}
-              style={{ fontSize: 12 }}
             >
               <option value="status">{__('Sort: Ready First')}</option>
               <option value="levelGap">{__('Sort: Level Gap')}</option>
@@ -508,12 +505,11 @@ class DockRemodelList extends Component {
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <Button
               variant="minimal"
-              size="small"
               icon={summaryOpen ? 'chevron-down' : 'chevron-right'}
               onClick={() => this.setState(prev => ({ summaryOpen: !prev.summaryOpen }))}
             >
               <strong>{__('Cost Summary')}</strong>
-              <span className="lp-tabular" style={{ marginLeft: 6, color: 'var(--lp-text-muted)', fontSize: 12 }}>
+              <span className="lp-tabular" style={{ marginLeft: 6, color: 'var(--lp-text-muted)', fontSize: FONT_SIZE.caption }}>
                 ({budget.targetCount} {__('ships')})
               </span>
             </Button>
@@ -526,7 +522,6 @@ class DockRemodelList extends Component {
               )}
               {budget.totalSelectedCount > 0 && (
                 <Button
-                  size="small"
                   variant="minimal"
                   onClick={this.handleClearSelectedShips}
                 >
@@ -537,7 +532,6 @@ class DockRemodelList extends Component {
                 minimal
                 value={prefs.summaryScope}
                 onChange={e => updateDockRemodelPrefs({ summaryScope: e.target.value })}
-                style={{ fontSize: 12 }}
               >
                 <option value="next">{__('Next Remodel')}</option>
                 <option value="all">{__('All Remaining')}</option>
@@ -551,7 +545,7 @@ class DockRemodelList extends Component {
               {budget.hasAnyCost ? (
                 <CostSummaryGrid items={budget.items} />
               ) : (
-                <span style={{ color: 'var(--lp-text-subtle)', fontSize: 12 }}>
+                <span style={{ color: 'var(--lp-text-subtle)', fontSize: FONT_SIZE.caption }}>
                   {prefs.summaryScope === 'selected' && budget.selectedCount === 0
                     ? __('No ships selected')
                     : __('No remodel required')}
@@ -566,7 +560,7 @@ class DockRemodelList extends Component {
             icon="search"
             title={__('No ships match current filters')}
             action={(
-              <Button size="small" onClick={this.handleResetAllFilters}>
+              <Button onClick={this.handleResetAllFilters}>
                 {__('Reset Filters')}
               </Button>
             )}
@@ -618,7 +612,7 @@ class DockRemodelList extends Component {
                         <span
                           style={{
                             fontWeight: 600,
-                            fontSize: 13,
+                            fontSize: FONT_SIZE.body,
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                             whiteSpace: 'nowrap',
@@ -628,7 +622,7 @@ class DockRemodelList extends Component {
                         >
                           {ship.shipName}
                         </span>
-                        <span className="lp-tabular" style={{ fontSize: 12, color: 'var(--lp-text-muted)', flexShrink: 0 }}>
+                        <span className="lp-tabular" style={{ fontSize: FONT_SIZE.meta, color: 'var(--lp-text-muted)', flexShrink: 0 }}>
                           Lv.{ship.currentLv}
                         </span>
                       </div>
@@ -637,7 +631,7 @@ class DockRemodelList extends Component {
                         {ship.stypeName && <Tag minimal>{ship.stypeName}</Tag>}
                         <RemodelStatusTag ship={ship} showGap />
                         {hasReadyEquipShortage && (
-                          <Tooltip content={__('Equipment shortage for next remodel')}>
+                          <Tooltip content={__('Equipment shortage for next remodel')} popoverClassName="lp-popover lp-tooltip">
                             <Icon icon="warning-sign" size={12} intent={Intent.WARNING} />
                           </Tooltip>
                         )}
@@ -661,7 +655,7 @@ class DockRemodelList extends Component {
 
             {hasMore && (
               <div style={{ display: 'flex', justifyContent: 'center', marginTop: 12 }}>
-                <Button size="small" onClick={this.handleLoadMore}>
+                <Button onClick={this.handleLoadMore}>
                   {__('Show More')} ({visibleShips.length} / {filtered.length})
                 </Button>
               </div>

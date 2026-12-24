@@ -741,6 +741,14 @@ describe('utils/components/plan-list & farming-plan-list', () => {
     assert.deepEqual(mapped.resources, [100, 200, 300, 400])
     assert.deepEqual(mapped.equips, {})
     assert.equal(mapped.$equips[129].api_name, '熟練見張員')
+    assert.equal(mapped.planColumns, 'double')
+
+    const singleMapped = entry.mapStateToProps({
+      const: { $ships: {} },
+      info: { ships: {} },
+      config: { plugin: { 'poi-plugin-leveling-plan': { settings: { planColumns: 'single' } } } },
+    })
+    assert.equal(singleMapped.planColumns, 'single')
 
     const activePlan = { id: 'a1', shipName: 'Fubuki' }
     const donePlan = { id: 'c1', shipName: 'Akagi', completed: true }

@@ -30,6 +30,7 @@ import {
   serializeExportPayload,
   analyzeImportData,
 } from '../plan-transfer'
+import { TableWrap, FONT_SIZE } from './ui-styles'
 
 const { __ } = window.i18n['poi-plugin-leveling-plan']
 
@@ -408,7 +409,7 @@ class PlanTransferDialog extends Component {
     return (
       <div>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
             <input
               ref={this.setFileInputRef}
               type="file"
@@ -416,35 +417,35 @@ class PlanTransferDialog extends Component {
               onChange={this.handleFileChange}
               style={{ display: 'none' }}
             />
-            <Button size="small" icon="folder-open" onClick={this.handleChooseFile}>
+            <Button icon="folder-open" onClick={this.handleChooseFile}>
               {__('Choose File')}
             </Button>
             {importText && (
-              <Button size="small" icon="cross" onClick={this.handleClearImport}>
+              <Button icon="cross" onClick={this.handleClearImport}>
                 {__('Clear')}
               </Button>
             )}
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ fontSize: 12, color: 'var(--lp-text-muted)' }}>{__('Import Mode')}</span>
-            <ButtonGroup>
-              <Button
-                size="small"
-                active={importMode === 'merge'}
-                intent={importMode === 'merge' ? Intent.PRIMARY : Intent.NONE}
-                onClick={() => this.handleImportModeChange('merge')}
-              >
-                {__('Merge')}
-              </Button>
-              <Button
-                size="small"
-                active={importMode === 'replace'}
-                intent={importMode === 'replace' ? Intent.DANGER : Intent.NONE}
-                onClick={() => this.handleImportModeChange('replace')}
-              >
-                {__('Replace All')}
-              </Button>
-            </ButtonGroup>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, maxWidth: '100%' }}>
+            <span style={{ fontSize: FONT_SIZE.meta, color: 'var(--lp-text-muted)' }}>{__('Import Mode')}</span>
+            <div style={{ maxWidth: '100%', overflowX: 'auto' }}>
+              <ButtonGroup>
+                <Button
+                  active={importMode === 'merge'}
+                  intent={importMode === 'merge' ? Intent.PRIMARY : Intent.NONE}
+                  onClick={() => this.handleImportModeChange('merge')}
+                >
+                  {__('Merge')}
+                </Button>
+                <Button
+                  active={importMode === 'replace'}
+                  intent={importMode === 'replace' ? Intent.DANGER : Intent.NONE}
+                  onClick={() => this.handleImportModeChange('replace')}
+                >
+                  {__('Replace All')}
+                </Button>
+              </ButtonGroup>
+            </div>
           </div>
         </div>
 
@@ -504,7 +505,12 @@ class PlanTransferDialog extends Component {
               )}
             </div>
 
-            <div style={{ maxHeight: 200, overflowY: 'auto', border: '1px solid var(--lp-border)', borderRadius: 3 }}>
+            <TableWrap
+              style={{ maxHeight: 200, border: '1px solid var(--lp-border)', borderRadius: 3 }}
+              tabIndex={0}
+              role="region"
+              aria-label={__('Import Preview')}
+            >
               <HTMLTable compact striped style={{ width: '100%' }} className="lp-tabular">
                 <thead>
                   <tr>
@@ -525,12 +531,16 @@ class PlanTransferDialog extends Component {
                             <Tag minimal style={{ marginLeft: 6 }}>{__('Farming')}</Tag>
                           )}
                         </td>
-                        <td>{item.targetLabel}</td>
+                        <td>
+                          {String(item.targetLabel || '').includes(' / ')
+                            ? item.targetLabel
+                            : <span className="lp-nowrap">{item.targetLabel}</span>}
+                        </td>
                         <td style={{ color: 'var(--lp-text-muted)' }}>{item.mapsLabel}</td>
                         <td>
                           <Tag minimal intent={tagProps.intent}>{tagProps.label}</Tag>
                           {item.reasonKey && (
-                            <span style={{ fontSize: 11, color: 'var(--lp-text-subtle)', marginLeft: 6 }}>
+                            <span style={{ fontSize: FONT_SIZE.caption, color: 'var(--lp-text-subtle)', marginLeft: 6 }}>
                               {translateMessageKey(item.reasonKey)}
                             </span>
                           )}
@@ -540,7 +550,7 @@ class PlanTransferDialog extends Component {
                   })}
                 </tbody>
               </HTMLTable>
-            </div>
+            </TableWrap>
           </div>
         )}
       </div>
@@ -564,7 +574,7 @@ class PlanTransferDialog extends Component {
         onClose={onClose}
         title={__('Import / Export Plans')}
         className="lp-dialog"
-        style={{ width: 640, maxWidth: '94vw' }}
+        style={{ width: '94vw', maxWidth: 640 }}
       >
         <DialogBody>
           <Tabs

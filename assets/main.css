@@ -1,11 +1,15 @@
 #leveling-plan {
   height: 100%;
   width: 100%;
+  container-type: inline-size;
+  container-name: lp;
 }
 
 #leveling-plan,
 .lp-dialog,
 .lp-popover {
+  font-size: 14px;
+  line-height: 1.4286;
   --lp-border: rgba(17, 20, 24, 0.12);
   --lp-divider: rgba(17, 20, 24, 0.08);
   --lp-surface-subtle: rgba(17, 20, 24, 0.03);
@@ -46,13 +50,32 @@
 }
 
 #leveling-plan .bp6-progress-bar {
-  height: 7px;
+  height: 9px;
   border-radius: 40px;
+}
+
+.lp-dialog:not(.lp-alert) {
+  container-type: inline-size;
+  container-name: lp;
+}
+
+#plugin-mountpoint:not(:has(#electron-app-title-bar)) #leveling-plan .lp-topbar {
+  padding-right: 40px;
+}
+
+body.darwin #plugin-mountpoint:not(:has(#electron-app-title-bar)) #leveling-plan:not(.lp-fullscreen) .lp-topbar {
+  padding-left: 78px;
 }
 
 #leveling-plan .lp-tabular,
 .lp-dialog .lp-tabular {
   font-variant-numeric: tabular-nums;
+}
+
+#leveling-plan .lp-nowrap,
+.lp-dialog .lp-nowrap,
+.lp-popover .lp-nowrap {
+  white-space: nowrap;
 }
 
 #leveling-plan .useitem-icon,
@@ -67,10 +90,10 @@
 .lp-popover .useitem-icon-sm,
 .lp-popover .material-icon-sm,
 .lp-popover .slotitem-icon-sm {
-  width: 16px;
-  height: 16px;
-  max-width: 16px;
-  max-height: 16px;
+  width: 18px;
+  height: 18px;
+  max-width: 18px;
+  max-height: 18px;
   object-fit: contain;
   vertical-align: middle;
   flex-shrink: 0;
@@ -140,4 +163,19 @@
   resize: vertical;
   font-size: 12px;
   line-height: 1.45;
+}
+
+.lp-popover .bp6-menu {
+  min-width: 0;
+}
+
+.lp-popover.lp-tooltip {
+  max-width: min(320px, calc(100vw - 24px));
+}
+
+.lp-popover.lp-tooltip .bp6-popover-content {
+  max-width: min(320px, calc(100vw - 24px));
+  white-space: normal;
+  overflow-wrap: break-word;
+  overflow: visible;
 }
