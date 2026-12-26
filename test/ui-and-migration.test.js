@@ -406,35 +406,142 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
     assert.equal(window.config.get(configHelper.KEY_PLANS).pDel, undefined)
 
     const toasts = []
-    window.toast = (msg, opts) => toasts.push({ msg, opts })
-    configHelper.addPlan({ id: 'pDelFail', shipId: 2, shipMasterId: 1, targetLevel: 50, maps: ['71'], completed: false })
-    const origSet = window.config.set
-    window.config.set = () => { throw new Error('disk full') }
+    const origToast = window.toast
     try {
-      area.handleRequestDelete('pDelFail')
-      area.handleConfirmDelete()
-    } finally {
-      window.config.set = origSet
-    }
-    assert.equal(area.state.pendingDeleteId, null)
-    assert.equal(toasts.length, 1)
-    assert.equal(toasts[0].opts.type, 'danger')
+      window.toast = (msg, opts) => toasts.push({ msg, opts })
+      configHelper.addPlan({ id: 'pDelFail', shipId: 2, shipMasterId: 1, targetLevel: 50, maps: ['71'], completed: false })
+      const origSet = window.config.set
+      window.config.set = () => { throw new Error('disk full') }
+      try {
+        area.handleRequestDelete('pDelFail')
+        area.handleConfirmDelete()
+      } finally {
+        window.config.set = origSet
+      }
+      assert.equal(area.state.pendingDeleteId, null)
+      assert.equal(toasts.length, 1)
+      assert.equal(toasts[0].opts.type, 'danger')
 
-    area.handleQuickAddPlan({ shipId: 42, startLevel: 18, targetLevel: 20 })
-    assert.equal(area.state.showPlanForm, true)
-    assert.equal(area.state.editingPlanId, null)
-    assert.equal(area.state.planType, 'normal')
-    assert.deepEqual(area.state.prefillPlan, { shipId: 42, startLevel: 18, targetLevel: 20 })
-    area.handleTabChange('dock-remodel')
-    const renderedArea = area.render()
-    assert.ok(renderedArea)
-    area.handleQuickAddPlan()
-    assert.equal(area.state.prefillPlan, null)
-    area.handleClosePlanForm()
-    assert.equal(area.state.prefillPlan, null)
+      const findChild = (node, pred) => {
+        if (!node || typeof node !== 'object') return null
+        if (Array.isArray(node)) {
+          for (const c of node) {
+            const hit = findChild(c, pred)
+            if (hit) return hit
+          }
+          return null
+        }
+        if (pred(node)) return node
+        return findChild(node.children, pred)
+      }
+
+      area.handleAddPlan()
+      let renderedTree = area.render()
+      let formEl = findChild(renderedTree, n => n.props && Object.prototype.hasOwnProperty.call(n.props, 'onSwitchToEdit'))
+      assert.equal(formEl.props.key, 'new')
+      assert.strictEqual(formEl.props.onSwitchToEdit, area.handleQuickEditPlan)
+
+      area.handleQuickAddPlan({ shipId: 42, startLevel: 18, targetLevel: 20 })
+      assert.equal(area.state.showPlanForm, true)
+      assert.equal(area.state.editingPlanId, null)
+      assert.equal(area.state.planType, 'normal')
+      assert.deepEqual(area.state.prefillPlan, { shipId: 42, startLevel: 18, targetLevel: 20 })
+      area.handleTabChange('dock-remodel')
+      renderedTree = area.render()
+      assert.ok(renderedTree)
+      formEl = findChild(renderedTree, n => n.props && Object.prototype.hasOwnProperty.call(n.props, 'onSwitchToEdit'))
+      assert.equal(formEl.props.key, JSON.stringify(['prefill', 42, 20]))
+      const dockEl = findChild(renderedTree, n => n.props && Object.prototype.hasOwnProperty.call(n.props, 'onQuickEditPlan'))
+      assert.strictEqual(dockEl.props.onQuickEditPlan, area.handleQuickEditPlan)
+
+      area.handleQuickAddPlan()
+      assert.equal(area.state.prefillPlan, null)
+
+      // Missing and completed plans are ignored by handleQuickEditPlan & handleEditPlan
+      area.props = {
+        ...area.props,
+        plans: {
+          pEdit: { id: 'pEdit', type: 'normal', shipId: 42, shipMasterId: 11, targetLevel: 50, maps: ['74'], completed: false },
+          pDone: { id: 'pDone', type: 'normal', shipId: 43, shipMasterId: 12, targetLevel: 50, maps: ['74'], completed: true },
+        },
+      }
+      area.handleQuickEditPlan('missingPlan', 70)
+      assert.equal(area.state.editingPlanId, null)
+      area.handleQuickEditPlan('pDone', 70)
+      assert.equal(area.state.editingPlanId, null)
+      area.handleEditPlan('missingPlan')
+      assert.equal(area.state.editingPlanId, null)
+      area.handleEditPlan('pDone')
+      assert.equal(area.state.editingPlanId, null)
+
+      area.handleQuickEditPlan('pEdit', 70)
+      assert.equal(area.state.showPlanForm, true)
+      assert.equal(area.state.editingPlanId, 'pEdit')
+      assert.equal(area.state.editTargetLevelOverride, 70)
+      formEl = findChild(area.render(), n => n.props && Object.prototype.hasOwnProperty.call(n.props, 'onSwitchToEdit'))
+      assert.equal(formEl.props.key, JSON.stringify(['edit', 'pEdit', 70]))
+      assert.equal(formEl.props.targetLevelOverride, 70)
+
+      area.handleQuickEditPlan('pEdit', 88)
+      formEl = findChild(area.render(), n => n.props && Object.prototype.hasOwnProperty.call(n.props, 'onSwitchToEdit'))
+      assert.equal(formEl.props.key, JSON.stringify(['edit', 'pEdit', 88]))
+
+      area.handleQuickEditPlan('pEdit')
+      formEl = findChild(area.render(), n => n.props && Object.prototype.hasOwnProperty.call(n.props, 'onSwitchToEdit'))
+      assert.equal(formEl.props.key, JSON.stringify(['edit', 'pEdit', null]))
+      assert.equal(formEl.props.targetLevelOverride, null)
+
+      // External deletion while editing keeps editingPlanSnapshot (does not flip back to Add Plan)
+      // and saving warns via toast without discarding the user's open form
+      const staleToasts = []
+      window.toast = (msg, opts) => staleToasts.push({ msg, opts })
+      area.props = { ...area.props, plans: {} }
+      const snapFormEl = findChild(area.render(), n => n.props && Object.prototype.hasOwnProperty.call(n.props, 'onSwitchToEdit'))
+      assert.equal(snapFormEl.props.editingPlan.id, 'pEdit')
+      const delSaveRes = area.handleSavePlan({ type: 'normal', shipId: 42, shipMasterId: 11, startLevel: 10, targetLevel: 90, maps: ['74'] })
+      assert.deepEqual(delSaveRes, { ok: false, reason: 'not-editable' })
+      assert.equal(area.state.showPlanForm, true)
+      assert.equal(staleToasts.length, 1)
+      assert.equal(staleToasts[0].msg, 'This plan is no longer editable')
+      assert.equal(staleToasts[0].opts.type, 'warning')
+
+      area.handleClosePlanForm()
+      assert.equal(area.state.prefillPlan, null)
+      assert.equal(area.state.editTargetLevelOverride, null)
+      assert.equal(area.state.editingPlanSnapshot, null)
+
+      // Atomic addPlan guard when Redux props lag behind window.config (and double-submit race)
+      configHelper.addPlan({ id: 'pConfigOnly', type: 'normal', shipId: 42, shipMasterId: 11, startLevel: 10, targetLevel: 50, maps: ['74'], completed: false })
+      area.state.showPlanForm = true
+      area.state.editingPlanId = null
+      const lagRes = area.handleSavePlan({ id: 'pLagDup', type: 'normal', shipId: 42, shipMasterId: 11, targetLevel: 70, maps: ['74'], completed: false })
+      assert.deepEqual(lagRes, { ok: false, duplicatePlanId: 'pConfigOnly' })
+      assert.equal(area.state.showPlanForm, true)
+      assert.equal(window.config.get(configHelper.KEY_PLANS).pLagDup, undefined)
+
+      // Allow-paths: farming plan, different shipId, and editing existing plan
+      assert.equal(area.handleSavePlan({ id: 'pFarmOk', type: 'farming', shipMasterId: 11, targetLevel: 70, maps: ['71'] }).ok, true)
+      assert.ok(window.config.get(configHelper.KEY_PLANS).pFarmOk)
+      assert.equal(area.state.showPlanForm, false)
+
+      area.state.showPlanForm = true
+      area.state.editingPlanId = null
+      assert.equal(area.handleSavePlan({ id: 'pOtherShip', type: 'normal', shipId: 99, shipMasterId: 12, targetLevel: 70, maps: ['74'], completed: false }).ok, true)
+      assert.ok(window.config.get(configHelper.KEY_PLANS).pOtherShip)
+      assert.equal(area.state.showPlanForm, false)
+
+      area.props = { ...area.props, plans: window.config.get(configHelper.KEY_PLANS) }
+      area.state.showPlanForm = true
+      area.state.editingPlanId = 'pConfigOnly'
+      assert.equal(area.handleSavePlan({ type: 'normal', shipId: 42, shipMasterId: 11, startLevel: 10, targetLevel: 80, maps: ['74'] }).ok, true)
+      assert.equal(window.config.get(configHelper.KEY_PLANS).pConfigOnly.targetLevel, 80)
+      assert.equal(area.state.showPlanForm, false)
+    } finally {
+      window.toast = origToast
+    }
   })
 
-  it('prefills PlanForm for new normal plans and ignores prefill when editing or farming', () => {
+  it('prefills PlanForm for new normal plans, rejects duplicates, and supports targetLevelOverride on edit', () => {
     const planFormMod = loadDist('utils/components/plan-form', { fresh: true })
     const PlanForm = planFormMod.default || planFormMod
     const form = new PlanForm({
@@ -472,6 +579,142 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
     })
     assert.equal(editForm.state.shipId, 9)
     assert.equal(editForm.state.targetLevel, '30')
+
+    // Editing with targetLevelOverride updates targetLevel while keeping original ship/startLevel/maps
+    const overrideEditForm = new PlanForm({
+      show: true,
+      planType: 'normal',
+      editingPlan: { id: 'p1', shipId: 9, startLevel: 5, targetLevel: 30, maps: ['15'] },
+      targetLevelOverride: 70,
+      ships: {},
+      $ships: {},
+      onSave: () => {},
+    })
+    assert.equal(overrideEditForm.state.shipId, 9)
+    assert.equal(overrideEditForm.state.startLevel, '5')
+    assert.equal(overrideEditForm.state.targetLevel, '70')
+    assert.deepEqual(overrideEditForm.state.maps, ['15'])
+
+    // Submitting a duplicate active plan is rejected, renders translated Callout + Edit existing plan button, and sets duplicatePlanId
+    const orig__ = window.i18n['poi-plugin-leveling-plan'].__
+    try {
+      window.i18n['poi-plugin-leveling-plan'].__ = k => `[i18n]${k}`
+      const i18nPlanFormMod = loadDist('utils/components/plan-form', { fresh: true })
+      const I18nPlanForm = i18nPlanFormMod.default || i18nPlanFormMod
+      const collect = (node, pred, acc = []) => {
+        if (!node || typeof node !== 'object') return acc
+        if (Array.isArray(node)) {
+          node.forEach(c => collect(c, pred, acc))
+          return acc
+        }
+        if (pred(node)) acc.push(node)
+        if (Array.isArray(node.children)) node.children.forEach(c => collect(c, pred, acc))
+        return acc
+      }
+      const textOf = (node) => {
+        if (node === null || node === undefined || typeof node === 'boolean') return ''
+        if (typeof node === 'string' || typeof node === 'number') return String(node)
+        if (Array.isArray(node)) return node.map(textOf).join('')
+        if (typeof node === 'object') return textOf(node.children)
+        return ''
+      }
+
+      let dupSaved = false
+      let switchedCall = null
+      const dupPlans = {
+        pExist: { id: 'pExist', type: 'normal', shipId: 42, shipMasterId: 11, startLevel: 1, targetLevel: 50, maps: ['74'], completed: false },
+      }
+      const dupForm = new I18nPlanForm({
+        show: true,
+        planType: 'normal',
+        ships: { 42: { api_id: 42, api_ship_id: 11, api_lv: 18 } },
+        $ships: { 11: { api_id: 11, api_name: '吹雪' } },
+        plans: dupPlans,
+        shipUniqueMap: { 11: '11' },
+        onSave: () => { dupSaved = true },
+        onSwitchToEdit: (id, draftTarget) => { switchedCall = { id, draftTarget } },
+      })
+      dupForm.state.shipId = 42
+      dupForm.state.startLevel = '18'
+      dupForm.state.targetLevel = '70'
+      dupForm.state.maps = []
+      dupForm.handleSubmit()
+      assert.equal(dupSaved, false)
+      // Duplicate conflict is stored separately from field errors array
+      assert.deepEqual(dupForm.state.errors, ['maps array cannot be empty'])
+      assert.equal(dupForm.state.duplicatePlanId, 'pExist')
+
+      // Renders separate translated Callout and Edit existing plan button passing valid draft targetLevel
+      const dupTree = dupForm.render()
+      const callouts = collect(dupTree, n => n.type === 'Callout' && n.props && n.props.intent === 'danger')
+      assert.equal(callouts.length, 2)
+      assert.match(textOf(callouts[0]), /\[i18n\]This ship already has an active plan/)
+      const switchBtns = collect(callouts[0], n => n.type === 'Button' && textOf(n).includes('[i18n]Edit existing plan'))
+      assert.equal(switchBtns.length, 1)
+      switchBtns[0].props.onClick()
+      assert.deepEqual(switchedCall, { id: 'pExist', draftTarget: 70 })
+
+      // Invalid draft targetLevel passes null override to onSwitchToEdit
+      dupForm.state.targetLevel = '10'
+      dupForm.handleSwitchToExistingPlan('pExist')
+      assert.deepEqual(switchedCall, { id: 'pExist', draftTarget: null })
+      dupForm.state.targetLevel = '70'
+
+      // When target plan completes or is deleted externally, BOTH duplicate text and button disappear together
+      dupForm.props = {
+        ...dupForm.props,
+        plans: { pExist: { ...dupPlans.pExist, completed: true } },
+      }
+      assert.doesNotMatch(textOf(dupForm.render()), /\[i18n\]This ship already has an active plan/)
+      assert.equal(collect(dupForm.render(), n => n.type === 'Button' && textOf(n).includes('[i18n]Edit existing plan')).length, 0)
+      dupForm.props = { ...dupForm.props, plans: {} }
+      assert.doesNotMatch(textOf(dupForm.render()), /\[i18n\]This ship already has an active plan/)
+      assert.equal(collect(dupForm.render(), n => n.type === 'Button' && textOf(n).includes('[i18n]Edit existing plan')).length, 0)
+
+      // Early return error clears stale duplicatePlanId
+      dupForm.props = { ...dupForm.props, plans: dupPlans }
+      dupForm.state.shipId = 999
+      dupForm.handleSubmit()
+      assert.deepEqual(dupForm.state.errors, ['Ship not found'])
+      assert.equal(dupForm.state.duplicatePlanId, null)
+
+      // Changing ship clears duplicatePlanId while preserving field errors
+      dupForm.state.shipId = 42
+      dupForm.state.maps = []
+      dupForm.handleSubmit()
+      assert.equal(dupForm.state.duplicatePlanId, 'pExist')
+      dupForm.handleShipChange(43)
+      assert.equal(dupForm.state.duplicatePlanId, null)
+      assert.deepEqual(dupForm.state.errors, ['maps array cannot be empty'])
+
+      // Stale-props atomic rejection from config-helper still renders translated Callout + Edit button
+      const configHelper = loadDist('utils/config-helper')
+      configHelper.addPlan({ id: 'pRace', type: 'normal', shipId: 42, shipMasterId: 11, startLevel: 10, targetLevel: 50, maps: ['74'], completed: false })
+      const raceForm = new I18nPlanForm({
+        show: true,
+        planType: 'normal',
+        ships: { 42: { api_id: 42, api_ship_id: 11, api_lv: 18 } },
+        $ships: { 11: { api_id: 11, api_name: '吹雪' } },
+        plans: {},
+        shipUniqueMap: { 11: '11' },
+        onSave: (plan, ctx) => configHelper.addPlan(plan, ctx),
+        onSwitchToEdit: (id, draftTarget) => { switchedCall = { id, draftTarget } },
+      })
+      raceForm.state.shipId = 42
+      raceForm.state.startLevel = '18'
+      raceForm.state.targetLevel = '80'
+      raceForm.state.maps = ['74']
+      raceForm.handleSubmit()
+      raceForm.handleSubmit()
+      assert.equal(Object.keys(window.config.get(configHelper.KEY_PLANS)).length, 1)
+      assert.equal(raceForm.state.duplicatePlanId, 'pRace')
+      assert.equal(raceForm.state.duplicateFromConfig, true)
+      const raceTree = raceForm.render()
+      assert.match(textOf(raceTree), /\[i18n\]This ship already has an active plan/)
+      assert.equal(collect(raceTree, n => n.type === 'Button' && textOf(n).includes('[i18n]Edit existing plan')).length, 1)
+    } finally {
+      window.i18n['poi-plugin-leveling-plan'].__ = orig__
+    }
 
     // Re-initializes when show transitions false -> true
     form.props = { ...form.props, prefill: { shipId: 99, startLevel: 30, targetLevel: 70 }, show: true }
@@ -719,6 +962,7 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
       remainingTotalCost: { ammo: 0, steel: 0, consumable: {}, equipment: [] },
     }
 
+    const quickEditSpy = () => {}
     const populatedList = new DockRemodelList({
       ships: [sampleShip, readyShip, convShip],
       $shipTypes: { 2: { api_id: 2, api_name: '駆逐艦' }, 11: { api_id: 11, api_name: '正規空母' } },
@@ -727,11 +971,15 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
       useitems: {},
       showShipAvatar: false,
       onQuickAddPlan: () => {},
+      onQuickEditPlan: quickEditSpy,
     })
 
-    // Populated render tree works and memoizes computeFilteredShips
+    // Populated render tree works, forwards onQuickEditPlan to RemodelDetailDialog, and memoizes computeFilteredShips
     const populatedTree = populatedList.render()
     assert.ok(populatedTree)
+    const detailChild = populatedTree.children.find(c => c && c.props && Object.prototype.hasOwnProperty.call(c.props, 'onQuickEditPlan'))
+    assert.ok(detailChild)
+    assert.strictEqual(detailChild.props.onQuickEditPlan, quickEditSpy)
     const filteredInfo = populatedList.computeFilteredShips()
     assert.strictEqual(populatedList.computeFilteredShips(), filteredInfo)
     assert.equal(filteredInfo.convertibleCount, 1)
@@ -860,6 +1108,126 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
       showShipAvatar: false,
     })
     assert.equal(convDlg.render().type, 'Dialog')
+
+    // Detail dialog deduplicates against existing active plan:
+    // - covered step (activePlanTargetLv >= step.level) shows Tag, no Add/Update button
+    // - higher step (activePlanTargetLv < step.level) shows Update target button calling onQuickEditPlan
+    const collectNodes = (node, pred, acc = []) => {
+      if (!node || typeof node !== 'object') return acc
+      if (Array.isArray(node)) {
+        node.forEach(c => collectNodes(c, pred, acc))
+        return acc
+      }
+      if (pred(node)) acc.push(node)
+      if (Array.isArray(node.children)) {
+        node.children.forEach(c => collectNodes(c, pred, acc))
+      }
+      return acc
+    }
+
+    const dlgTextOf = (node) => {
+      if (node === null || node === undefined || typeof node === 'boolean') return ''
+      if (typeof node === 'string' || typeof node === 'number') return String(node)
+      if (Array.isArray(node)) return node.map(dlgTextOf).join('')
+      if (typeof node === 'object') return dlgTextOf(node.children)
+      return ''
+    }
+
+    const coveredDlg = new RemodelDetailDialog({
+      ship: { ...sampleShip, activePlanId: 'pCov', activePlanTargetLv: 20 },
+      onClose: () => {},
+      onQuickAddPlan: () => {},
+      onQuickEditPlan: () => {},
+      resources: [],
+      useitems: {},
+      showShipAvatar: false,
+    })
+    const coveredTree = coveredDlg.render()
+    const coveredTags = collectNodes(coveredTree, n => n.type === 'Tag')
+    assert.ok(coveredTags.some(t => dlgTextOf(t).includes('Covered by plan') && dlgTextOf(t).includes('Lv.20')))
+    const addButtons = collectNodes(coveredTree, n => n.type === 'Button' && dlgTextOf(n).includes('Add to Plan'))
+    assert.equal(addButtons.length, 0)
+    const coveredUpdateButtons = collectNodes(coveredTree, n => n.type === 'Button' && dlgTextOf(n).includes('Update target to'))
+    assert.equal(coveredUpdateButtons.length, 0)
+
+    let editCall = null
+    let editClosed = false
+    const upgradeDlg = new RemodelDetailDialog({
+      ship: { ...sampleShip, activePlanId: 'pLow', activePlanTargetLv: 15 },
+      onClose: () => { editClosed = true },
+      onQuickAddPlan: () => {},
+      onQuickEditPlan: (planId, targetLv) => { editCall = { planId, targetLv } },
+      resources: [],
+      useitems: {},
+      showShipAvatar: false,
+    })
+    const upgradeTree = upgradeDlg.render()
+    const updateButtons = collectNodes(upgradeTree, n => n.type === 'Button' && dlgTextOf(n).includes('Update target to') && dlgTextOf(n).includes('Lv.20'))
+    assert.equal(updateButtons.length, 1)
+    updateButtons[0].props.onClick()
+    assert.equal(editClosed, true)
+    assert.deepEqual(editCall, { planId: 'pLow', targetLv: 20 })
+
+    // activePlanTargetLv 0 with onQuickEditPlan falls through to Update target to button
+    const zeroLvDlg = new RemodelDetailDialog({
+      ship: { ...sampleShip, activePlanId: 'pZeroLv', activePlanTargetLv: 0 },
+      onClose: () => {},
+      onQuickAddPlan: () => {},
+      onQuickEditPlan: () => {},
+      resources: [],
+      useitems: {},
+      showShipAvatar: false,
+    })
+    const zeroLvBtns = collectNodes(zeroLvDlg.render(), n => n.type === 'Button' && dlgTextOf(n).includes('Update target to') && dlgTextOf(n).includes('Lv.20'))
+    assert.equal(zeroLvBtns.length, 1)
+
+    // End-to-end flow: RemodelDetailDialog Update target -> LevelingPlanArea.handleQuickEditPlan -> PlanForm submit updates ONLY winner
+    const configHelperE2E = loadDist('utils/config-helper')
+    const { LevelingPlanArea: AreaE2E } = loadDist('views/leveling-plan-area', { fresh: true })
+    const PlanFormE2E = loadDist('utils/components/plan-form', { fresh: true })
+    const pLow = { id: 'pLowE2E', type: 'normal', shipId: 10, shipMasterId: 11, startLevel: 5, targetLevel: 12, maps: ['15'], completed: false, createdAt: 100 }
+    const pHigh = { id: 'pHighE2E', type: 'normal', shipId: 10, shipMasterId: 11, startLevel: 5, targetLevel: 15, maps: ['74'], completed: false, createdAt: 50 }
+    configHelperE2E.importPlans([pLow, pHigh])
+    const e2eArea = new AreaE2E({
+      plans: window.config.get(configHelperE2E.KEY_PLANS),
+      activePlansCount: 2,
+      farmingPlansCount: 0,
+      dockReadyCount: 0,
+    })
+    let e2eDlgClosed = false
+    const e2eDlg = new RemodelDetailDialog({
+      ship: { ...sampleShip, activePlanId: 'pHighE2E', activePlanTargetLv: 15 },
+      onClose: () => { e2eDlgClosed = true },
+      onQuickAddPlan: () => {},
+      onQuickEditPlan: e2eArea.handleQuickEditPlan,
+      resources: [],
+      useitems: {},
+      showShipAvatar: false,
+    })
+    const e2eUpdateBtn = collectNodes(e2eDlg.render(), n => n.type === 'Button' && dlgTextOf(n).includes('Update target to') && dlgTextOf(n).includes('Lv.20'))[0]
+    e2eUpdateBtn.props.onClick()
+    assert.equal(e2eDlgClosed, true)
+    assert.equal(e2eArea.state.editingPlanId, 'pHighE2E')
+    assert.equal(e2eArea.state.editTargetLevelOverride, 20)
+    const e2eForm = new PlanFormE2E({
+      show: true,
+      planType: e2eArea.state.planType,
+      editingPlan: e2eArea.props.plans[e2eArea.state.editingPlanId],
+      targetLevelOverride: e2eArea.state.editTargetLevelOverride,
+      ships: { 10: { api_id: 10, api_ship_id: 11, api_lv: 10 } },
+      $ships: { 11: { api_id: 11, api_name: '吹雪' } },
+      plans: e2eArea.props.plans,
+      shipUniqueMap: { 11: '11' },
+      onSave: e2eArea.handleSavePlan,
+      onHide: e2eArea.handleClosePlanForm,
+    })
+    assert.equal(e2eForm.state.targetLevel, '20')
+    e2eForm.handleSubmit()
+    const afterE2E = window.config.get(configHelperE2E.KEY_PLANS)
+    assert.equal(Object.keys(afterE2E).length, 2)
+    assert.equal(afterE2E.pHighE2E.targetLevel, 20)
+    assert.equal(afterE2E.pLowE2E.targetLevel, 12)
+    assert.equal(e2eArea.state.showPlanForm, false)
   })
 
   it('rejects empty equipment targets and missing $ships master data in PlanForm', () => {
@@ -1499,11 +1867,20 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
     const mapped = capturedMapState({
       const: { $ships: { 11: { api_id: 11, api_name: '吹雪', api_aftershipid: '0', api_afterlv: 0, api_stype: 2 } } },
       info: { ships: { 1: { api_id: 1, api_ship_id: 11, api_lv: 10, api_exp: [100] } } },
-      config: { plugin: { 'poi-plugin-leveling-plan': { plans: {} } } },
+      config: {
+        plugin: {
+          'poi-plugin-leveling-plan': {
+            plans: {
+              pMap1: { id: 'pMap1', type: 'normal', shipId: 1, shipMasterId: 11, targetLevel: 70, completed: false },
+            },
+          },
+        },
+      },
     })
-    assert.equal(mapped.activePlansCount, 0)
+    assert.equal(mapped.activePlansCount, 1)
     assert.equal(mapped.farmingPlansCount, 0)
     assert.equal(mapped.dockReadyCount, 0)
+    assert.equal(Object.prototype.hasOwnProperty.call(mapped, 'activePlanByShipId'), false)
 
     const area = new LevelingPlanArea({
       plans: {
@@ -1535,13 +1912,15 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
     assert.equal(area.state.planType, 'farming')
 
     area.handleEditPlan('nonExistent')
-    assert.equal(area.state.planType, 'normal')
+    assert.equal(area.state.editingPlanId, 'pFarm')
+    assert.equal(area.state.planType, 'farming')
 
     // handleSavePlan: new plan
     area.handleAddPlan()
     area.handleSavePlan({ id: 'pNew', type: 'normal', shipId: 1, shipMasterId: 11, startLevel: 10, targetLevel: 50, maps: ['53'], completed: false })
     assert.equal(area.state.showPlanForm, false)
     assert.equal(window.config.get(configHelper.KEY_PLANS).pNew.targetLevel, 50)
+    area.props = { ...area.props, plans: window.config.get(configHelper.KEY_PLANS) }
 
     // handleSavePlan: edit normal
     area.handleEditPlan('pNew')
@@ -1563,6 +1942,33 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
     assert.equal(window.config.get(configHelper.KEY_PLANS).pNew.targets, null)
     assert.equal(window.config.get(configHelper.KEY_PLANS).pNew.shipMasterId, 11)
     assert.equal(window.config.get(configHelper.KEY_PLANS).pNew.targetLevel, 60)
+
+    // handleSavePlan: warns via toast and keeps form open when editingPlanId is missing or completed
+    const origToastArea = window.toast
+    const areaToasts = []
+    try {
+      window.toast = (msg, opts) => areaToasts.push({ msg, opts })
+      area.props = { ...area.props, plans: {} }
+      area.state.showPlanForm = true
+      area.state.editingPlanId = 'pNew'
+      assert.deepEqual(area.handleSavePlan({ shipMasterId: 11, targetLevel: 99, maps: ['71'] }), { ok: false, reason: 'not-editable' })
+      assert.equal(area.state.showPlanForm, true)
+      assert.equal(window.config.get(configHelper.KEY_PLANS).pNew.targetLevel, 60)
+
+      area.props = {
+        ...area.props,
+        plans: { pNew: { ...window.config.get(configHelper.KEY_PLANS).pNew, completed: true } },
+      }
+      area.state.showPlanForm = true
+      area.state.editingPlanId = 'pNew'
+      assert.deepEqual(area.handleSavePlan({ shipMasterId: 11, targetLevel: 99, maps: ['71'] }), { ok: false, reason: 'not-editable' })
+      assert.equal(area.state.showPlanForm, true)
+      assert.equal(window.config.get(configHelper.KEY_PLANS).pNew.targetLevel, 60)
+      assert.equal(areaToasts.length, 2)
+      assert.equal(areaToasts[0].msg, 'This plan is no longer editable')
+    } finally {
+      window.toast = origToastArea
+    }
 
     // handleCompletePlan & handleSaveSettings
     area.handleCompletePlan('pNew')
@@ -1590,9 +1996,23 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
       11: { api_id: 11, api_name: '吹雪', api_aftershipid: '201', api_afterlv: 25 },
       201: { api_id: 201, api_name: '吹雪改', api_aftershipid: '0', api_afterlv: 0 },
     }
-    const mapped = capturedMapState({ const: { $ships }, info: { ships }, config: {} })
+    const mapped = capturedMapState({
+      const: { $ships },
+      info: { ships },
+      config: {
+        plugin: {
+          'poi-plugin-leveling-plan': {
+            plans: {
+              p1: { id: 'p1', type: 'normal', shipId: 101, shipMasterId: 11, targetLevel: 50, completed: false },
+            },
+          },
+        },
+      },
+    })
     assert.equal(mapped.ships[101].api_lv, 20)
     assert.equal(mapped.$ships[11].api_name, '吹雪')
+    assert.equal(mapped.plans.p1.targetLevel, 50)
+    assert.equal(mapped.shipUniqueMap[201], String(mapped.shipUniqueMap[11]))
 
     const saved = []
     const form = new PlanForm({
@@ -1634,13 +2054,18 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
     assert.equal(saved[0].targetLevel, 70)
     assert.ok(form.render())
 
-    // Edit normal
+    // Edit normal (including legacy duplicate active pair for the same ship — must NOT deadlock)
     const editNormal = new PlanForm({
       show: true,
       planType: 'normal',
       editingPlan: { id: 'en1', type: 'normal', shipId: 101, shipMasterId: 11, startLevel: 10, targetLevel: 50, maps: ['53'] },
       ships,
       $ships,
+      plans: {
+        en1: { id: 'en1', type: 'normal', shipId: 101, shipMasterId: 11, startLevel: 10, targetLevel: 50, maps: ['53'], completed: false },
+        en2: { id: 'en2', type: 'normal', shipId: 101, shipMasterId: 11, startLevel: 10, targetLevel: 70, maps: ['74'], completed: false },
+      },
+      shipUniqueMap: { 11: '11', 201: '11' },
       onSave: p => saved.push(p),
       onHide: () => {},
     })
@@ -1648,6 +2073,8 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
     editNormal.handleSubmit()
     assert.equal(saved[1].targetLevel, 75)
     assert.equal(saved[1].startLevel, 10)
+    assert.deepEqual(editNormal.state.errors, [])
+    assert.equal(editNormal.state.duplicatePlanId, null)
 
     // Create & edit single-target farming
     const farmSingle = new PlanForm({
@@ -2679,20 +3106,25 @@ describe('ShipAvatarBanner, UI smoke & key handler behaviors', () => {
 
     const $equips = { 30: { api_id: 30, api_name: '21号対空電探', api_type: [0, 0, 12, 11] } }
     const zhCN = JSON.parse(fs.readFileSync(path.join(ROOT, 'i18n/zh-CN.json'), 'utf8'))
-    window.i18n['poi-plugin-leveling-plan'].__ = key => zhCN[key] || key
-    const { buildCostSummaryItems } = loadDist('utils/components/plan-item', { fresh: true })
-    const zhItems = buildCostSummaryItems(
-      { ammo: 0, steel: 0, consumable: {}, equipment: [{ id: 30, count: 1, stars: 10 }, { id: 30, count: 1, stars: 4 }] },
-      [],
-      {},
-      { 30: { levels: [10], equippedCount: 2, lockedCount: 1 } },
-      $equips,
-      'aggregate',
-    )
-    assert.equal(zhItems[0].tiersText, '★max ×1, ★+4 ×1')
-    assert.match(zhItems[0].tooltip, /已装备（未计入）: 2/)
-    assert.match(zhItems[0].tooltip, /已锁定（未计入）: 1/)
-    assert.match(zhItems[0].tooltip, /改造消耗后，库存可能延迟到下次母港同步/)
-    assert.doesNotMatch(zhItems[0].tooltip, /\{[^}]+\}/)
+    const orig__ = window.i18n['poi-plugin-leveling-plan'].__
+    try {
+      window.i18n['poi-plugin-leveling-plan'].__ = key => zhCN[key] || key
+      const { buildCostSummaryItems } = loadDist('utils/components/plan-item', { fresh: true })
+      const zhItems = buildCostSummaryItems(
+        { ammo: 0, steel: 0, consumable: {}, equipment: [{ id: 30, count: 1, stars: 10 }, { id: 30, count: 1, stars: 4 }] },
+        [],
+        {},
+        { 30: { levels: [10], equippedCount: 2, lockedCount: 1 } },
+        $equips,
+        'aggregate',
+      )
+      assert.equal(zhItems[0].tiersText, '★max ×1, ★+4 ×1')
+      assert.match(zhItems[0].tooltip, /已装备（未计入）: 2/)
+      assert.match(zhItems[0].tooltip, /已锁定（未计入）: 1/)
+      assert.match(zhItems[0].tooltip, /改造消耗后，库存可能延迟到下次母港同步/)
+      assert.doesNotMatch(zhItems[0].tooltip, /\{[^}]+\}/)
+    } finally {
+      window.i18n['poi-plugin-leveling-plan'].__ = orig__
+    }
   })
 })

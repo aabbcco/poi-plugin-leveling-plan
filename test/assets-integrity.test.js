@@ -133,6 +133,24 @@ describe('bundled assets & i18n integrity', () => {
         assert.doesNotMatch(entry.content[k], /\{[^}]+\}/, `unexpected placeholder in ${entry.locale}.${k}`)
       }
     }
+
+    // Terminology & exact value checks for dedup & Chinese remodel wording
+    const byLocale = Object.fromEntries(keySets.map(e => [e.locale, e.content]))
+    for (const locale of ['zh-CN', 'zh-TW']) {
+      for (const [k, val] of Object.entries(byLocale[locale])) {
+        assert.doesNotMatch(val, /改[装裝]/, `${locale}.${k} must use 改造 instead of 改装/改裝`)
+      }
+    }
+    assert.equal(byLocale['en-US']['This ship already has an active plan'], 'This ship already has an active plan')
+    assert.equal(byLocale['zh-CN']['This ship already has an active plan'], '该船只已有进行中的计划')
+    assert.equal(byLocale['zh-TW']['This ship already has an active plan'], '該船隻已有進行中的計劃')
+    assert.equal(byLocale['zh-CN']['Edit existing plan'], '编辑已有计划')
+    assert.equal(byLocale['zh-TW']['Edit existing plan'], '編輯已有計劃')
+    assert.equal(byLocale['ja-JP']['Update target to'], '目標を更新')
+    assert.equal(byLocale['en-US']['This plan is no longer editable'], 'This plan is no longer editable')
+    assert.equal(byLocale['zh-CN']['This plan is no longer editable'], '该计划已不可编辑')
+    assert.equal(byLocale['zh-TW']['This plan is no longer editable'], '該計劃已不可編輯')
+    assert.equal(byLocale['ja-JP']['This plan is no longer editable'], 'この計画は編集できなくなりました')
   })
 
   it('removes legacy 899 boiler label from useitem-icon.es', () => {

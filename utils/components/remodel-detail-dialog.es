@@ -35,6 +35,7 @@ class RemodelDetailDialog extends Component {
     ship: PropTypes.object,
     onClose: PropTypes.func.isRequired,
     onQuickAddPlan: PropTypes.func,
+    onQuickEditPlan: PropTypes.func,
     resources: PropTypes.array,
     useitems: PropTypes.object,
     equips: PropTypes.object,
@@ -75,6 +76,13 @@ class RemodelDetailDialog extends Component {
       startLevel: ship.currentLv,
       targetLevel: step.level,
     })
+  }
+
+  handleQuickEdit = (step) => {
+    const { ship, onQuickEditPlan, onClose } = this.props
+    if (!ship) return
+    onClose()
+    onQuickEditPlan(ship.activePlanId, step.level)
   }
 
   renderChain(ship) {
@@ -149,12 +157,45 @@ class RemodelDetailDialog extends Component {
   }
 
   renderStepRow(ship, step, index) {
-    const { resources, useitems, equips = {}, $equips = {}, onQuickAddPlan } = this.props
+    const { resources, useitems, equips = {}, $equips = {}, onQuickAddPlan, onQuickEditPlan } = this.props
     const highlightedToId = this.getHighlightedToId()
     const canAddPlan = !step.isReady && step.level > ship.currentLv
     const requiredExp = canAddPlan
       ? calcExpToLevel(ship.currentLv, ship.currentExp, step.level, expTable)
       : 0
+
+    let actionNode = null
+    if (canAddPlan) {
+      if (!ship.activePlanId) {
+        if (onQuickAddPlan) {
+          actionNode = (
+            <Button
+              intent={Intent.PRIMARY}
+              icon="plus"
+              onClick={() => this.handleQuickAdd(step)}
+            >
+              {__('Add to Plan')}
+            </Button>
+          )
+        }
+      } else if (ship.activePlanTargetLv && ship.activePlanTargetLv >= step.level) {
+        actionNode = (
+          <Tag minimal intent={Intent.PRIMARY} className="lp-tabular">
+            {__('Covered by plan')} (Lv.{ship.activePlanTargetLv})
+          </Tag>
+        )
+      } else if (onQuickEditPlan) {
+        actionNode = (
+          <Button
+            intent={Intent.PRIMARY}
+            icon="edit"
+            onClick={() => this.handleQuickEdit(step)}
+          >
+            {__('Update target to')} Lv.{step.level}
+          </Button>
+        )
+      }
+    }
 
     return (
       <StepDetailRow
@@ -196,15 +237,7 @@ class RemodelDetailDialog extends Component {
             $equips={$equips}
             scope="detail"
           />
-          {canAddPlan && onQuickAddPlan && (
-            <Button
-              intent={Intent.PRIMARY}
-              icon="plus"
-              onClick={() => this.handleQuickAdd(step)}
-            >
-              {__('Add to Plan')}
-            </Button>
-          )}
+          {actionNode}
         </div>
       </StepDetailRow>
     )

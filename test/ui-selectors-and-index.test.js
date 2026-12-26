@@ -602,21 +602,37 @@ describe('utils/components/ship-selector', () => {
           101: { api_id: 101, api_ship_id: 11, api_lv: 42, api_exp: [1000] },
         },
       },
+      config: {
+        plugin: {
+          'poi-plugin-leveling-plan': {
+            plans: {
+              p101: { id: 'p101', type: 'normal', shipId: 101, shipMasterId: 11, targetLevel: 70, completed: false },
+            },
+          },
+        },
+      },
     }
     const instProps = captured[0].mapStateToProps(state)
     const masterProps = captured[1].mapStateToProps(state)
     assert.equal(instProps.mode, 'instance')
+    assert.equal(instProps.activePlanByShipId[101].id, 'p101')
     assert.equal(masterProps.mode, 'master')
+    assert.equal(masterProps.activePlanByShipId, undefined)
 
     const selected = []
+    const activePlanMap = { 101: { id: 'p101', shipId: 101, targetLevel: 70 } }
     const instanceComp = new ShipSelectorImpl({
       value: 101,
       mode: 'instance',
       ships: [{ api_id: 101, api_name: 'Fubuki', api_lv: 42 }],
+      activePlanByShipId: activePlanMap,
       onChange: id => selected.push(id),
     })
-    const btn1 = flattenTree(instanceComp.render()).find(n => n.type === 'Button')
+    const instanceNodes = flattenTree(instanceComp.render())
+    const btn1 = instanceNodes.find(n => n.type === 'Button')
     assert.equal(btn1.props.text, 'Fubuki (Lv.42)')
+    const instPopover = instanceNodes.find(n => n.type === 'Popover')
+    assert.strictEqual(instPopover.props.content.props.activePlanByShipId, activePlanMap)
     instanceComp.handleSelect(101)
     assert.deepEqual(selected, [101])
 
@@ -702,15 +718,42 @@ describe('utils/components/ship-selector', () => {
     menu.componentDidUpdate(prevProps)
     assert.equal(menu.fuse.setCollectionCalls, 1)
 
-    // Master mode sorts by api_name and omits Lv.
+    // Master mode sorts by api_name and omits Lv. and In Plan tag even if activePlanByShipId matches
     const masterShips = [
       { api_id: 2, api_name: 'Zuiho', api_yomi: 'ずいほう', api_stype: 7 },
       { api_id: 1, api_name: 'Akagi', api_yomi: 'あかぎ', api_stype: 11 },
     ]
-    const masterMenu = new ShipSelectorMenu({ ships: masterShips, mode: 'master', onSelect: () => {} })
+    const masterMenu = new ShipSelectorMenu({
+      ships: masterShips,
+      mode: 'master',
+      activePlanByShipId: { 2: { id: 'p2', shipId: 2, targetLevel: 70 } },
+      onSelect: () => {},
+    })
     const masterTab = flattenTree(masterMenu.render()).find(n => n.type === 'Tab' && n.props.id === 'all')
     const masterItems = flattenTree(masterTab.props.panel).filter(n => n.type === 'StyledComponent' && n.props.onClick)
     assert.deepEqual(masterItems.map(getText), ['Akagi', 'Zuiho'])
+    assert.equal(flattenTree(masterTab.props.panel).filter(n => n.type === 'Tag').length, 0)
+
+    // Instance mode renders In Plan tag only for matching ship while keeping it clickable
+    const inPlanPicked = []
+    const taggedMenu = new ShipSelectorMenu({
+      ships: instanceShips,
+      mode: 'instance',
+      activePlanByShipId: { 2: { id: 'p2', shipId: 2, targetLevel: 70 } },
+      onSelect: id => inPlanPicked.push(id),
+    })
+    const taggedTab = flattenTree(taggedMenu.render()).find(n => n.type === 'Tab' && n.props.id === 'all')
+    const taggedItems = flattenTree(taggedTab.props.panel).filter(n => n.type === 'StyledComponent' && n.props.onClick)
+    assert.equal(taggedItems.length, 3)
+    const nagatoTags = flattenTree(taggedItems[0]).filter(n => n.type === 'Tag')
+    const fubukiTags = flattenTree(taggedItems[1]).filter(n => n.type === 'Tag')
+    const kageroTags = flattenTree(taggedItems[2]).filter(n => n.type === 'Tag')
+    assert.equal(nagatoTags.length, 0)
+    assert.equal(fubukiTags.length, 1)
+    assert.equal(getText(fubukiTags[0]), 'In Plan')
+    assert.equal(kageroTags.length, 0)
+    taggedItems[1].props.onClick()
+    assert.deepEqual(inPlanPicked, [2])
   })
 })
 

@@ -224,5 +224,10 @@
   "Equipment shortage for next remodel": "下一步改造所需装备不足",
   "Plan Layout": "计划布局",
   "Single Column": "单栏",
-  "Two Columns": "双栏"
+  "Two Columns": "双栏",
+  "This ship already has an active plan": "该船只已有进行中的计划",
+  "Edit existing plan": "编辑已有计划",
+  "Covered by plan": "计划已覆盖",
+  "Update target to": "更新目标至",
+  "This plan is no longer editable": "该计划已不可编辑"
 }

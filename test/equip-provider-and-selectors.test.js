@@ -32,6 +32,7 @@ const {
   IS_CONSUMABLE_EQUIP,
   $shipTypesSelector,
   fleetIdByShipSelector,
+  activePlanByShipIdSelector,
   activePlanShipIdMapSelector,
   dockRemodelPrefsSelector,
   dockRemodelableShipsSelector,
@@ -468,6 +469,17 @@ describe('selectors', () => {
       { api_id: 1, api_ship: [2, -1, -1, -1, -1, -1] },
     ]
     state1.config.plugin['poi-plugin-leveling-plan'].plans = {
+      pActLow: {
+        id: 'pActLow',
+        type: 'normal',
+        shipId: 1,
+        shipMasterId: 11,
+        startLevel: 1,
+        targetLevel: 50,
+        maps: ['74'],
+        completed: false,
+        createdAt: 2,
+      },
       pAct: {
         id: 'pAct',
         type: 'normal',
@@ -481,6 +493,11 @@ describe('selectors', () => {
       },
     }
 
+    // activePlanByShipIdSelector picks highest targetLevel when legacy duplicates exist
+    assert.equal(activePlanByShipIdSelector(state1)[1].id, 'pAct')
+    assert.equal(activePlanByShipIdSelector(state1)[1].targetLevel, 70)
+    assert.equal(activePlanShipIdMapSelector(state1)[1], 'pAct')
+
     const list1 = dockRemodelableShipsSelector(state1)
     // Ship 3 (吹雪改二) is maxed, ship 6 has missing $ship, entry 7 is null
     assert.equal(list1.length, 4)
@@ -491,6 +508,7 @@ describe('selectors', () => {
     assert.equal(fubuki.isLocked, true)
     assert.equal(fubuki.fleetIndex, -1)
     assert.equal(fubuki.activePlanId, 'pAct')
+    assert.equal(fubuki.activePlanTargetLv, 70)
     assert.equal(fubuki.stypeName, '駆逐艦')
 
     const fubukiKai = list1.find(s => s.shipId === 2)
@@ -498,6 +516,7 @@ describe('selectors', () => {
     assert.equal(fubukiKai.isLocked, false)
     assert.equal(fubukiKai.fleetIndex, 0)
     assert.equal(fubukiKai.activePlanId, null)
+    assert.equal(fubukiKai.activePlanTargetLv, null)
     // Past form 吹雪 should NOT be indexed in searchableNames
     assert.ok(!fubukiKai.searchableNames.includes('吹雪'))
     assert.ok(fubukiKai.searchableNames.includes('吹雪改'))
@@ -831,5 +850,117 @@ describe('selectors', () => {
     }
     assert.strictEqual(remodelCostsSummarySelector(stateWithEquips), summary1)
     assert.strictEqual(dockRemodelableShipsSelector(stateWithEquips), dock1)
+  })
+
+  it('filters activePlanByShipIdSelector edge cases, normalizes shipId, and prevents prototype pollution', () => {
+    const baseState = {
+      const: {
+        $ships: {
+          11: { api_id: 11, api_name: '吹雪', api_aftershipid: '201', api_afterlv: 20, api_stype: 2 },
+          201: { api_id: 201, api_name: '吹雪改', api_aftershipid: '0', api_afterlv: 0, api_stype: 2 },
+          99: { api_id: 99, api_name: 'Other', api_aftershipid: '0', api_afterlv: 0, api_stype: 2 },
+        },
+        $shipTypes: { 2: { api_name: '駆逐艦' } },
+      },
+      info: {
+        ships: {
+          1: { api_id: 1, api_ship_id: 201, api_lv: 25, api_exp: [30000] },
+          2: { api_id: 2, api_ship_id: 11, api_lv: 10, api_exp: [4500] },
+          42: { api_id: 42, api_ship_id: 11, api_lv: 12, api_exp: [5500] },
+        },
+      },
+      config: {
+        plugin: {
+          'poi-plugin-leveling-plan': {
+            plans: {
+              badNull: null,
+              badArr: [],
+              noId: { type: 'normal', shipId: 42, shipMasterId: 11, targetLevel: 99, completed: false },
+              noShipId: { id: 'noShipId', type: 'normal', shipId: null, shipMasterId: 11, targetLevel: 50, completed: false },
+              pCompletedHigh: { id: 'pCompletedHigh', type: 'normal', shipId: 1, shipMasterId: 11, targetLevel: 99, completed: true, createdAt: 10 },
+              pFarmingWithShipId: { id: 'pFarmingWithShipId', type: 'farming', shipId: 1, shipMasterId: 11, targetLevel: 99, completed: false, createdAt: 11 },
+              pMismatch: { id: 'pMismatch', type: 'normal', shipId: 2, shipMasterId: 99, targetLevel: 80, completed: false, createdAt: 12 },
+              // Leading-zero string shipId normalized to numeric key 42
+              pLeadingZero: { id: 'pLeadingZero', type: 'normal', shipId: '042', shipMasterId: 11, targetLevel: 60, completed: false, createdAt: 1 },
+              // High target inserted first (reverse order) + remodeled chain match (plan 11 vs dock 201)
+              pHighFirst: { id: 'pHighFirst', type: 'normal', shipId: 1, shipMasterId: 11, targetLevel: 70, completed: false, createdAt: 10, updatedAt: 200 },
+              pLowAfter: { id: 'pLowAfter', type: 'normal', shipId: 1, shipMasterId: 11, targetLevel: 50, completed: false, createdAt: 999 },
+              pSameTargetOlder: { id: 'pSameTargetOlder', type: 'normal', shipId: 1, shipMasterId: 11, targetLevel: 70, completed: false, createdAt: 500 },
+              pSameTargetNewest: { id: 'pSameTargetNewest', type: 'normal', shipId: 1, shipMasterId: 11, targetLevel: 70, completed: false, createdAt: 50, updatedAt: 600 },
+              pSameTsB: { id: 'b-tie', type: 'normal', shipId: 42, shipMasterId: 11, targetLevel: 60, completed: false, createdAt: 50, updatedAt: 50 },
+              pSameTsA: { id: 'a-tie', type: 'normal', shipId: 42, shipMasterId: 11, targetLevel: 60, completed: false, createdAt: 50, updatedAt: 50 },
+            },
+          },
+        },
+      },
+    }
+
+    const map1 = activePlanByShipIdSelector(baseState)
+    assert.deepEqual(Object.keys(map1).sort(), ['1', '42'])
+    assert.equal(map1[1].id, 'pSameTargetNewest')
+    assert.equal(map1[2], undefined)
+    assert.equal(map1[42].id, 'a-tie')
+
+    // Mutating only api_lv / api_exp yields equivalent contents
+    const expChangedState = {
+      ...baseState,
+      info: {
+        ...baseState.info,
+        ships: {
+          ...baseState.info.ships,
+          1: { api_id: 1, api_ship_id: 201, api_lv: 26, api_exp: [33000], api_nowhp: 10 },
+        },
+      },
+    }
+    const map2 = activePlanByShipIdSelector(expChangedState)
+    assert.deepEqual(map2, map1)
+
+    // Unloaded $ships with __proto__ / constructor shipId must not pollute returned map
+    const protoState = {
+      const: { $ships: {}, $shipTypes: {} },
+      info: { ships: {} },
+      config: {
+        plugin: {
+          'poi-plugin-leveling-plan': {
+            plans: {
+              pProto: { id: 'pProto', type: 'normal', shipId: '__proto__', shipMasterId: null, targetLevel: 70, completed: false },
+              pCtor: { id: 'pCtor', type: 'normal', shipId: 'constructor', shipMasterId: null, targetLevel: 70, completed: false },
+            },
+          },
+        },
+      },
+    }
+    const protoMap = activePlanByShipIdSelector(protoState)
+    assert.strictEqual(Object.getPrototypeOf(protoMap), Object.prototype)
+    assert.deepEqual(Object.keys(protoMap), [])
+
+    // Changing api_ship_id (remodel) recomputes selector
+    const masterChangedState = {
+      ...baseState,
+      info: {
+        ...baseState.info,
+        ships: {
+          ...baseState.info.ships,
+          1: { api_id: 1, api_ship_id: 99, api_lv: 26, api_exp: [33000] },
+        },
+      },
+    }
+    const map3 = activePlanByShipIdSelector(masterChangedState)
+    assert.notStrictEqual(map3, map1)
+    assert.equal(map3[1], undefined)
+
+    // Removing a ship also recomputes selector
+    const removedShipState = {
+      ...baseState,
+      info: {
+        ...baseState.info,
+        ships: {
+          2: baseState.info.ships[2],
+        },
+      },
+    }
+    const map4 = activePlanByShipIdSelector(removedShipState)
+    assert.notStrictEqual(map4, map1)
+    assert.equal(map4[1], undefined)
   })
 })

@@ -13,6 +13,10 @@ const {
 } = loadDist('utils/exp-calculator')
 const {
   generatePlanId,
+  toPositiveInt,
+  hasValidPlanId,
+  isHigherPriorityPlan,
+  findDuplicateActivePlan,
   validatePlan,
   calcPlanDetail,
   createMissingShipPlanDetail,
@@ -144,6 +148,112 @@ describe('plan-helpers', () => {
     assert.ok(normalBad.errors.includes('shipMasterId is required'))
     assert.ok(normalBad.errors.includes(`startLevel must be between 1 and ${MAX_LEVEL}`))
     assert.ok(normalBad.errors.includes(`targetLevel must be between 1 and ${MAX_LEVEL}`))
+  })
+
+  it('normalizes IDs, ranks duplicates deterministically, and finds active duplicate plans', () => {
+    // toPositiveInt normalization
+    assert.equal(toPositiveInt(42), 42)
+    assert.equal(toPositiveInt('042'), 42)
+    assert.equal(toPositiveInt(' 42 '), 42)
+    assert.equal(toPositiveInt(0), null)
+    assert.equal(toPositiveInt(-5), null)
+    assert.equal(toPositiveInt(1.5), null)
+    assert.equal(toPositiveInt('__proto__'), null)
+    assert.equal(toPositiveInt('constructor'), null)
+    assert.equal(toPositiveInt(true), null)
+    assert.equal(toPositiveInt(null), null)
+
+    // hasValidPlanId (strictly aligned with isSafePlanId string contract)
+    assert.equal(hasValidPlanId({ id: 'p1' }), true)
+    assert.equal(hasValidPlanId({ id: 123 }), false)
+    assert.equal(hasValidPlanId({ id: 0 }), false)
+    assert.equal(hasValidPlanId({ id: '__proto__' }), false)
+    assert.equal(hasValidPlanId({ id: 'constructor' }), false)
+    assert.equal(hasValidPlanId({ id: 'prototype' }), false)
+    assert.equal(hasValidPlanId({ id: '  ' }), false)
+    assert.equal(hasValidPlanId({ id: NaN }), false)
+    assert.equal(hasValidPlanId({}), false)
+
+    const plans = {
+      pCompleted: { id: 'pCompleted', type: 'normal', shipId: 101, shipMasterId: 11, targetLevel: 30, maps: ['15'], completed: true, createdAt: 1 },
+      pFarming: { id: 'pFarming', type: 'farming', shipId: 101, shipMasterId: 11, targetLevel: 70, maps: ['71'], completed: false, createdAt: 2 },
+      pLow: { id: 'pLow', type: 'normal', shipId: 101, shipMasterId: 11, targetLevel: 50, maps: ['74'], completed: false, createdAt: 10 },
+      pHigh: { id: 'pHigh', type: 'normal', shipId: 101, shipMasterId: 11, targetLevel: 70, maps: ['74'], completed: false, createdAt: 5 },
+      pOther: { id: 'pOther', type: 'normal', shipId: 202, shipMasterId: 12, targetLevel: 50, maps: ['74'], completed: false, createdAt: 6 },
+      pMismatch: { id: 'pMismatch', type: 'normal', shipId: 303, shipMasterId: 99, targetLevel: 50, maps: ['74'], completed: false, createdAt: 7 },
+    }
+    const $ships = {
+      11: { api_id: 11, api_name: '吹雪' },
+      12: { api_id: 12, api_name: '白雪' },
+      99: { api_id: 99, api_name: 'Other' },
+    }
+    const shipUniqueMap = { 11: '11', 12: '12', 99: '99' }
+
+    // Picks highest targetLevel on legacy duplicates, ignoring completed & farming
+    assert.equal(findDuplicateActivePlan(plans, 101).id, 'pHigh')
+    // Ignores mismatched ship master
+    const mismatchedShip = { api_id: 303, api_ship_id: 11, api_lv: 10 }
+    assert.equal(findDuplicateActivePlan(plans, 303, { ship: mismatchedShip, shipUniqueMap, $ships }), null)
+    // Allows completed-only ship
+    assert.equal(findDuplicateActivePlan({ pCompleted: plans.pCompleted }, 101), null)
+    // Invalid inputs return null
+    assert.equal(findDuplicateActivePlan(null, 101), null)
+    assert.equal(findDuplicateActivePlan(plans, 0), null)
+    assert.equal(findDuplicateActivePlan(plans, '__proto__'), null)
+
+    // validatePlan is pure field validation (no duplicate check options)
+    const newPlan = { type: 'normal', shipId: 101, shipMasterId: 11, startLevel: 20, targetLevel: 80, maps: ['74'] }
+    const ship = { api_id: 101, api_ship_id: 11, api_lv: 20 }
+    assert.equal(validatePlan(newPlan, ship).valid, true)
+
+    // Tie-breaking at equal targetLevel: updatedAt beats createdAt, invalid updatedAt falls back to createdAt
+    const tiePlans = {
+      tOld: { id: 'tOld', type: 'normal', shipId: 101, shipMasterId: 11, targetLevel: 70, maps: ['74'], completed: false, createdAt: 100 },
+      tNewCreated: { id: 'tNewCreated', type: 'normal', shipId: 101, shipMasterId: 11, targetLevel: 70, maps: ['74'], completed: false, createdAt: 200 },
+      tNewUpdated: { id: 'tNewUpdated', type: 'normal', shipId: 101, shipMasterId: 11, targetLevel: 70, maps: ['74'], completed: false, createdAt: 50, updatedAt: 300 },
+      tBadUpdated: { id: 'tBadUpdated', type: 'normal', shipId: 101, shipMasterId: 11, targetLevel: 70, maps: ['74'], completed: false, createdAt: 500, updatedAt: 'invalid' },
+    }
+    assert.equal(findDuplicateActivePlan(tiePlans, 101).id, 'tBadUpdated')
+    assert.equal(findDuplicateActivePlan({ tNewUpdated: tiePlans.tNewUpdated, tNewCreated: tiePlans.tNewCreated, tOld: tiePlans.tOld }, 101).id, 'tNewUpdated')
+    assert.equal(findDuplicateActivePlan({ tNewCreated: tiePlans.tNewCreated, tOld: tiePlans.tOld }, 101).id, 'tNewCreated')
+    assert.equal(findDuplicateActivePlan({ tOld: tiePlans.tOld, tNewCreated: tiePlans.tNewCreated }, 101).id, 'tNewCreated')
+
+    // Equal targetLevel and equal timestamp: deterministic id tie-breaker independent of insertion order
+    const sameTsA = { id: 'alpha', targetLevel: 70, createdAt: 100, updatedAt: 100 }
+    const sameTsB = { id: 'beta', targetLevel: 70, createdAt: 100, updatedAt: 100 }
+    assert.equal(isHigherPriorityPlan(sameTsA, sameTsB), true)
+    assert.equal(isHigherPriorityPlan(sameTsB, sameTsA), false)
+
+    // Invalid/NaN targetLevel placed first must not block later valid numeric targetLevel
+    const nanPlans = {
+      pBad: { id: 'pBad', type: 'normal', shipId: 101, shipMasterId: 11, targetLevel: 'bad', maps: ['74'], completed: false, createdAt: 1 },
+      pValid: { id: 'pValid', type: 'normal', shipId: 101, shipMasterId: 11, targetLevel: 40, maps: ['74'], completed: false, createdAt: 2 },
+    }
+    assert.equal(findDuplicateActivePlan(nanPlans, 101).id, 'pValid')
+
+    // Remodel-chain positive match: plan created for base form (11) matches remodeled live ship (201)
+    const chain$ships = {
+      11: { api_id: 11, api_name: '吹雪' },
+      201: { api_id: 201, api_name: '吹雪改' },
+    }
+    const chainUniqueMap = { 11: '11', 201: '11' }
+    const remodeledShip = { api_id: 101, api_ship_id: 201, api_lv: 25 }
+    assert.equal(
+      findDuplicateActivePlan({ pHigh: plans.pHigh }, 101, { ship: remodeledShip, shipUniqueMap: chainUniqueMap, $ships: chain$ships }).id,
+      'pHigh',
+    )
+
+    // Leading-zero string shipId, missing id, __proto__/constructor, and malformed entries with unloaded $ships
+    const weirdPlans = {
+      badNull: null,
+      badArr: [],
+      noId: { type: 'normal', shipId: 101, shipMasterId: 11, targetLevel: 99, completed: false },
+      protoKey: { id: 'protoKey', type: 'normal', shipId: '__proto__', shipMasterId: null, targetLevel: 99, completed: false },
+      ctorKey: { id: 'ctorKey', type: 'normal', shipId: 'constructor', shipMasterId: null, targetLevel: 99, completed: false },
+      leadingZero: { id: 'leadingZero', type: 'normal', shipId: '0101', shipMasterId: 11, targetLevel: 50, completed: false },
+    }
+    assert.equal(findDuplicateActivePlan(weirdPlans, 101, { ship, shipUniqueMap: {}, $ships: {} }).id, 'leadingZero')
+    assert.equal(findDuplicateActivePlan(weirdPlans, 'constructor', { ship, shipUniqueMap: {}, $ships: {} }), null)
   })
 
   it('handles findOrphanPlans edge cases for null plans, unloaded master, and multi-target farming', () => {
@@ -330,5 +440,42 @@ describe('config-helper', () => {
     assert.deepEqual(prefs, configHelper.DEFAULT_DOCK_REMODEL_PREFS)
     const prefs2 = configHelper.updateDockRemodelPrefs('invalid')
     assert.deepEqual(prefs2, configHelper.DEFAULT_DOCK_REMODEL_PREFS)
+  })
+
+  it('atomically rejects duplicate active normal plans inside addPlan while keeping farming/completed/import/update unaffected', () => {
+    const configHelper = loadDist('utils/config-helper', { fresh: true })
+    let setCalls = 0
+    const origSet = window.config.set
+    window.config.set = (key, val) => {
+      setCalls += 1
+      return origSet.call(window.config, key, val)
+    }
+    try {
+      const first = configHelper.addPlan({ id: 'pFirst', type: 'normal', shipId: 10, shipMasterId: 11, targetLevel: 50, maps: ['74'], completed: false })
+      assert.deepEqual(first, { ok: true, duplicatePlanId: null })
+      assert.equal(setCalls, 1)
+
+      // Duplicate active normal plan for same ship is rejected atomically without writing config
+      const dup = configHelper.addPlan({ id: 'pDup', type: 'normal', shipId: 10, shipMasterId: 11, targetLevel: 70, maps: ['74'], completed: false })
+      assert.deepEqual(dup, { ok: false, duplicatePlanId: 'pFirst' })
+      assert.equal(setCalls, 1)
+      assert.equal(window.config.get(configHelper.KEY_PLANS).pDup, undefined)
+
+      // Farming plan, different ship, and completed plan are allowed
+      assert.equal(configHelper.addPlan({ id: 'pFarm', type: 'farming', shipMasterId: 11, targetLevel: 70, maps: ['71'] }).ok, true)
+      assert.equal(configHelper.addPlan({ id: 'pOther', type: 'normal', shipId: 20, shipMasterId: 12, targetLevel: 70, maps: ['74'], completed: false }).ok, true)
+      configHelper.completePlan('pFirst')
+      assert.equal(configHelper.addPlan({ id: 'pAfterDone', type: 'normal', shipId: 10, shipMasterId: 11, targetLevel: 80, maps: ['74'], completed: false }).ok, true)
+
+      // importPlans & updatePlan remain able to hold/edit historical duplicates
+      configHelper.importPlans([
+        { id: 'pLegacyDup', type: 'normal', shipId: 10, shipMasterId: 11, targetLevel: 60, maps: ['74'], completed: false },
+      ])
+      assert.ok(window.config.get(configHelper.KEY_PLANS).pLegacyDup)
+      configHelper.updatePlan('pLegacyDup', { targetLevel: 65 })
+      assert.equal(window.config.get(configHelper.KEY_PLANS).pLegacyDup.targetLevel, 65)
+    } finally {
+      window.config.set = origSet
+    }
   })
 })

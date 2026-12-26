@@ -10,6 +10,119 @@ export const generatePlanId = () => {
 }
 
 /**
+ * 将值归一化为安全正整数（接受正整数 number 或纯数字字符串），否则返回 null
+ * 统一处理 '042' / ' 42 ' -> 42，拦截 '__proto__' / 'constructor' / 0 / 负数 / 小数 / 布尔值
+ * @param {*} val - 原始值
+ * @returns {number|null}
+ */
+export const toPositiveInt = (val) => {
+  if (typeof val === 'number') {
+    return Number.isSafeInteger(val) && val > 0 ? val : null
+  }
+  if (typeof val === 'string') {
+    const trimmed = val.trim()
+    if (!/^\d+$/.test(trimmed)) return null
+    const num = Number(trimmed)
+    return Number.isSafeInteger(num) && num > 0 ? num : null
+  }
+  return null
+}
+
+const FORBIDDEN_PLAN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+/**
+ * 判断计划 ID 是否为安全的非空字符串（排除原型危险键）
+ * @param {*} id - 计划 ID
+ * @returns {boolean}
+ */
+export const isSafePlanId = (id) => (
+  typeof id === 'string' && id.trim().length > 0 && !FORBIDDEN_PLAN_KEYS.has(id.trim())
+)
+
+/**
+ * 判断计划对象是否具备可用于编辑/删除句柄的有效非空安全字符串 ID
+ * @param {object} plan - 计划对象
+ * @returns {boolean}
+ */
+export const hasValidPlanId = (plan) => Boolean(plan && isSafePlanId(plan.id))
+
+const parsePositiveTimestamp = (val) => {
+  if (typeof val === 'number') {
+    return Number.isFinite(val) && val > 0 ? val : 0
+  }
+  if (typeof val === 'string') {
+    const trimmed = val.trim()
+    if (!trimmed) return 0
+    if (/^\d+$/.test(trimmed)) {
+      const num = Number(trimmed)
+      return Number.isFinite(num) && num > 0 ? num : 0
+    }
+    const parsed = Date.parse(trimmed)
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0
+  }
+  return 0
+}
+
+/**
+ * 比较两条进行中普通计划的展示/去重优先级（目标等级高者优先，同级取时间戳最新者，同分按 id 字典序稳定决胜）
+ * 注：编辑已有计划会刷新 updatedAt，因此同目标重复计划在被编辑后会自然成为新代表。
+ * @param {object} candidate - 候选计划
+ * @param {object|null} current - 当前最佳计划
+ * @returns {boolean} candidate 是否优于 current
+ */
+export const isHigherPriorityPlan = (candidate, current) => {
+  if (!current) return true
+  const rawCurr = Number(candidate && candidate.targetLevel)
+  const rawBest = Number(current && current.targetLevel)
+  const currTarget = Number.isFinite(rawCurr) ? rawCurr : 0
+  const bestTarget = Number.isFinite(rawBest) ? rawBest : 0
+  if (currTarget !== bestTarget) return currTarget > bestTarget
+  const currTs = parsePositiveTimestamp(candidate && candidate.updatedAt)
+    || parsePositiveTimestamp(candidate && candidate.createdAt)
+  const bestTs = parsePositiveTimestamp(current && current.updatedAt)
+    || parsePositiveTimestamp(current && current.createdAt)
+  if (currTs !== bestTs) return currTs > bestTs
+  return String((candidate && candidate.id) || '').localeCompare(String((current && current.id) || '')) < 0
+}
+
+/**
+ * 查找指定舰娘实例已存在的进行中普通计划
+ * 注：当提供 ship 时会通过 isPlanShipMatching 过滤图鉴链错配的孤儿/跨账号失效计划，此类计划不占用实例名额。
+ * @param {object} plans - 计划字典
+ * @param {number|string} shipId - 舰娘实例 ID
+ * @param {object} options - 可选参数 { ship, shipUniqueMap, $ships }
+ * @returns {object|null} 冲突的进行中普通计划（多条历史重复时按 isHigherPriorityPlan 取最佳者）
+ */
+export const findDuplicateActivePlan = (plans, shipId, options = {}) => {
+  const targetShipId = toPositiveInt(shipId)
+  if (!targetShipId) return null
+  if (!plans || typeof plans !== 'object') return null
+
+  const {
+    ship = null,
+    shipUniqueMap = null,
+    $ships = null,
+  } = options || {}
+
+  let best = null
+  Object.values(plans).forEach(plan => {
+    if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return
+    if (!hasValidPlanId(plan)) return
+    if (plan.type === 'farming' || plan.completed) return
+    if (toPositiveInt(plan.shipId) !== targetShipId) return
+    if (ship && !isPlanShipMatching(plan, ship, shipUniqueMap || {}, $ships || {}).matched) {
+      return
+    }
+
+    if (isHigherPriorityPlan(plan, best)) {
+      best = plan
+    }
+  })
+
+  return best
+}
+
+/**
  * 验证计划数据
  * @param {object} plan - 计划对象
  * @param {object} ship - 舰娘数据（可选，用于验证目标等级）

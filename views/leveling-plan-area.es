@@ -70,9 +70,11 @@ export const LevelingPlanArea = connect(state => ({
     activeTab: 'plans',
     showPlanForm: false,
     editingPlanId: null,
+    editingPlanSnapshot: null,
     planType: 'normal',
     pendingDeleteId: null,
     prefillPlan: null,
+    editTargetLevelOverride: null,
     transferDialogTab: null,
     isFullScreen: false,
   }
@@ -131,8 +133,10 @@ export const LevelingPlanArea = connect(state => ({
     this.setState({
       showPlanForm: true,
       editingPlanId: null,
+      editingPlanSnapshot: null,
       planType: 'normal',
       prefillPlan: null,
+      editTargetLevelOverride: null,
     })
   }
 
@@ -140,8 +144,10 @@ export const LevelingPlanArea = connect(state => ({
     this.setState({
       showPlanForm: true,
       editingPlanId: null,
+      editingPlanSnapshot: null,
       planType: 'farming',
       prefillPlan: null,
+      editTargetLevelOverride: null,
     })
   }
 
@@ -149,19 +155,38 @@ export const LevelingPlanArea = connect(state => ({
     this.setState({
       showPlanForm: true,
       editingPlanId: null,
+      editingPlanSnapshot: null,
       planType: 'normal',
       prefillPlan: prefill || null,
+      editTargetLevelOverride: null,
+    })
+  }
+
+  handleQuickEditPlan = (planId, targetLevel) => {
+    const { plans } = this.props
+    const plan = plans && plans[planId]
+    if (!plan || (plan.type !== 'farming' && plan.completed)) return
+    this.setState({
+      showPlanForm: true,
+      editingPlanId: planId,
+      editingPlanSnapshot: plan,
+      planType: plan.type || 'normal',
+      prefillPlan: null,
+      editTargetLevelOverride: targetLevel !== undefined && targetLevel !== null ? targetLevel : null,
     })
   }
 
   handleEditPlan = (planId) => {
     const { plans } = this.props
-    const plan = plans[planId]
+    const plan = plans && plans[planId]
+    if (!plan || (plan.type !== 'farming' && plan.completed)) return
     this.setState({
       showPlanForm: true,
       editingPlanId: planId,
-      planType: plan ? (plan.type || 'normal') : 'normal',
+      editingPlanSnapshot: plan,
+      planType: plan.type || 'normal',
       prefillPlan: null,
+      editTargetLevelOverride: null,
     })
   }
 
@@ -169,15 +194,25 @@ export const LevelingPlanArea = connect(state => ({
     this.setState({
       showPlanForm: false,
       editingPlanId: null,
+      editingPlanSnapshot: null,
       planType: 'normal',
       prefillPlan: null,
+      editTargetLevelOverride: null,
     })
   }
 
-  handleSavePlan = (plan) => {
+  handleSavePlan = (plan, saveContext = null) => {
     const { editingPlanId } = this.state
+    const { plans } = this.props
 
     if (editingPlanId) {
+      const existingPlan = plans && plans[editingPlanId]
+      if (!existingPlan || (existingPlan.type !== 'farming' && existingPlan.completed)) {
+        if (typeof window.toast === 'function') {
+          window.toast(__('This plan is no longer editable'), { type: 'warning' })
+        }
+        return { ok: false, reason: 'not-editable' }
+      }
       const updates = {
         maps: plan.maps,
       }
@@ -194,11 +229,17 @@ export const LevelingPlanArea = connect(state => ({
         }
       }
       updatePlan(editingPlanId, updates)
-    } else {
-      addPlan(plan)
+      this.handleClosePlanForm()
+      return { ok: true }
+    }
+
+    const addResult = addPlan(plan, saveContext)
+    if (!addResult.ok) {
+      return addResult
     }
 
     this.handleClosePlanForm()
+    return addResult
   }
 
   handleRequestDelete = (planId) => {
@@ -244,17 +285,20 @@ export const LevelingPlanArea = connect(state => ({
       activeTab,
       showPlanForm,
       editingPlanId,
+      editingPlanSnapshot,
       planType,
       pendingDeleteId,
       prefillPlan,
+      editTargetLevelOverride,
       transferDialogTab,
       isFullScreen,
     } = this.state
     const { plans, activePlansCount, farmingPlansCount, dockReadyCount } = this.props
 
-    const editingPlan = editingPlanId ? plans[editingPlanId] : null
+    const editingPlan = editingPlanId ? (plans[editingPlanId] || editingPlanSnapshot) : null
     const planFormKey = editingPlanId
-      || (prefillPlan ? `prefill-${prefillPlan.shipId}-${prefillPlan.targetLevel}` : 'new')
+      ? JSON.stringify(['edit', editingPlanId, editTargetLevelOverride])
+      : (prefillPlan ? JSON.stringify(['prefill', prefillPlan.shipId, prefillPlan.targetLevel]) : 'new')
 
     return (
       <div id="leveling-plan" ref={this.setRootRef} className={isFullScreen ? 'lp-fullscreen' : undefined}>
@@ -313,7 +357,10 @@ export const LevelingPlanArea = connect(state => ({
               <RemodelCosts />
             )}
             {activeTab === 'dock-remodel' && (
-              <DockRemodelList onQuickAddPlan={this.handleQuickAddPlan} />
+              <DockRemodelList
+                onQuickAddPlan={this.handleQuickAddPlan}
+                onQuickEditPlan={this.handleQuickEditPlan}
+              />
             )}
             {activeTab === 'settings' && (
               <PlanSettings
@@ -331,6 +378,8 @@ export const LevelingPlanArea = connect(state => ({
             editingPlan={editingPlan}
             planType={planType}
             prefill={prefillPlan}
+            targetLevelOverride={editTargetLevelOverride}
+            onSwitchToEdit={this.handleQuickEditPlan}
           />
 
           <PlanTransferDialog

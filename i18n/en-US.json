@@ -224,5 +224,10 @@
   "Equipment shortage for next remodel": "Equipment shortage for next remodel",
   "Plan Layout": "Plan Layout",
   "Single Column": "Single Column",
-  "Two Columns": "Two Columns"
+  "Two Columns": "Two Columns",
+  "This ship already has an active plan": "This ship already has an active plan",
+  "Edit existing plan": "Edit existing plan",
+  "Covered by plan": "Covered by plan",
+  "Update target to": "Update target to",
+  "This plan is no longer editable": "This plan is no longer editable"
 }

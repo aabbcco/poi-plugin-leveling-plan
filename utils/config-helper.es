@@ -1,3 +1,5 @@
+import { findDuplicateActivePlan, isSafePlanId } from './plan-helpers'
+
 const PLUGIN_KEY = 'plugin.poi-plugin-leveling-plan'
 const KEY_PLANS = `${PLUGIN_KEY}.plans`
 const KEY_SETTINGS = `${PLUGIN_KEY}.settings`
@@ -12,7 +14,10 @@ const { config } = window
  */
 export const modifyPlans = (modify) => {
   const oldPlans = config.get(KEY_PLANS, {})
-  config.set(KEY_PLANS, modify(oldPlans))
+  const nextPlans = modify(oldPlans)
+  if (nextPlans !== oldPlans) {
+    config.set(KEY_PLANS, nextPlans)
+  }
 }
 
 export const VALID_PLAN_COLUMNS = ['single', 'double']
@@ -59,14 +64,29 @@ export const modifyStats = (modify) => {
 }
 
 /**
- * 添加计划
+ * 添加计划（对进行中的普通计划在写闭包内做原子去重）
  * @param {object} plan - 计划对象
+ * @param {object|null} options - 可选查重上下文 { ship, shipUniqueMap, $ships }
+ * @returns {object} { ok: boolean, duplicatePlanId: string|null }
  */
-export const addPlan = (plan) => {
-  modifyPlans(plans => ({
-    ...plans,
-    [plan.id]: plan,
-  }))
+export const addPlan = (plan, options = null) => {
+  let duplicatePlanId = null
+  modifyPlans(plans => {
+    if (plan && plan.type !== 'farming' && !plan.completed) {
+      const duplicate = findDuplicateActivePlan(plans, plan.shipId, options || {})
+      if (duplicate) {
+        duplicatePlanId = duplicate.id
+        return plans
+      }
+    }
+    return {
+      ...plans,
+      [plan.id]: plan,
+    }
+  })
+  return duplicatePlanId !== null
+    ? { ok: false, duplicatePlanId }
+    : { ok: true, duplicatePlanId: null }
 }
 
 /**
@@ -132,12 +152,6 @@ export const deletePlans = (planIds) => {
   })
   return count
 }
-
-const FORBIDDEN_PLAN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
-
-const isSafePlanId = (id) => (
-  typeof id === 'string' && id.trim().length > 0 && !FORBIDDEN_PLAN_KEYS.has(id.trim())
-)
 
 /**
  * 批量导入计划

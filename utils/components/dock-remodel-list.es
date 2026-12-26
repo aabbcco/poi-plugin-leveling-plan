@@ -101,6 +101,7 @@ class DockRemodelList extends Component {
     $equips: PropTypes.object,
     showShipAvatar: PropTypes.bool,
     onQuickAddPlan: PropTypes.func,
+    onQuickEditPlan: PropTypes.func,
   }
 
   constructor(props) {
@@ -375,6 +376,7 @@ class DockRemodelList extends Component {
       $equips = EMPTY_OBJECT,
       showShipAvatar = true,
       onQuickAddPlan,
+      onQuickEditPlan,
     } = this.props
     const prefs = this.getPrefs()
     const {
@@ -667,6 +669,7 @@ class DockRemodelList extends Component {
           ship={detailShip}
           onClose={this.handleCloseDetail}
           onQuickAddPlan={onQuickAddPlan}
+          onQuickEditPlan={onQuickEditPlan}
           resources={resources}
           useitems={useitems}
           equips={equips}

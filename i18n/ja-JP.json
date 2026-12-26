@@ -224,5 +224,10 @@
   "Equipment shortage for next remodel": "次の改装に必要な装備が不足しています",
   "Plan Layout": "計画レイアウト",
   "Single Column": "1列",
-  "Two Columns": "2列"
+  "Two Columns": "2列",
+  "This ship already has an active plan": "この艦娘には進行中の計画がすでにあります",
+  "Edit existing plan": "既存の計画を編集",
+  "Covered by plan": "計画に含まれています",
+  "Update target to": "目標を更新",
+  "This plan is no longer editable": "この計画は編集できなくなりました"
 }

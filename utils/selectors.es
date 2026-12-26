@@ -12,7 +12,10 @@ import {
   formatMapName,
   findOrphanPlans,
   getCanonicalShipMasterId,
+  hasValidPlanId,
   isPlanShipMatching,
+  isHigherPriorityPlan,
+  toPositiveInt,
 } from './plan-helpers'
 import {
   PLUGIN_KEY,
@@ -409,27 +412,42 @@ export const dockRemodelPrefsSelector = createSelector(
   rawPrefs => normalizeDockRemodelPrefs(rawPrefs)
 )
 
-// 进行中计划的船只实例映射: shipId → planId（不依赖 stats/settings，避免无关变更触发全船坞重算）
-export const activePlanShipIdMapSelector = createSelector(
+// 进行中普通计划的船只实例映射: shipId → plan（多条历史重复时取目标等级最高者）
+export const activePlanByShipIdSelector = createSelector(
   [plansSelector, ourShipsSelector, shipUniqueMapSelector, $shipsSelector],
-  (plans, ships, shipUniqueMap, $ships) => {
+  (plans, ourShips, shipUniqueMap, $ships) => {
+    const safeShips = ourShips && typeof ourShips === 'object' ? ourShips : EMPTY_OBJECT
     const map = {}
     Object.values(plans || {}).forEach(plan => {
       if (
-        plan
-        && typeof plan === 'object'
-        && !Array.isArray(plan)
-        && plan.type !== 'farming'
-        && !plan.completed
-        && plan.shipId !== undefined
-        && plan.shipId !== null
-        && isPlanShipMatching(plan, ships[plan.shipId], shipUniqueMap, $ships).matched
+        !plan
+        || typeof plan !== 'object'
+        || Array.isArray(plan)
+        || !hasValidPlanId(plan)
+        || plan.type === 'farming'
+        || plan.completed
       ) {
-        map[plan.shipId] = plan.id
+        return
+      }
+      const sid = toPositiveInt(plan.shipId)
+      if (!sid) return
+      const ship = Object.prototype.hasOwnProperty.call(safeShips, sid) ? safeShips[sid] : null
+      if (!isPlanShipMatching(plan, ship, shipUniqueMap, $ships).matched) {
+        return
+      }
+
+      if (isHigherPriorityPlan(plan, map[sid])) {
+        map[sid] = plan
       }
     })
     return map
   }
+)
+
+// 兼容导出：进行中计划的船只实例映射: shipId → planId
+export const activePlanShipIdMapSelector = createSelector(
+  [activePlanByShipIdSelector],
+  activePlanByShipId => _.mapValues(activePlanByShipId, plan => plan.id)
 )
 
 // 仓库中全部可改造船只（不依赖 info.resources / info.useitems，避免资源跳动重算）
@@ -441,7 +459,7 @@ export const dockRemodelableShipsSelector = createSelector(
     remodelIndexSelector,
     shipUniqueMapSelector,
     kaisouMaterialsSelector,
-    activePlanShipIdMapSelector,
+    activePlanByShipIdSelector,
     fleetIdByShipSelector,
   ],
   (
@@ -451,7 +469,7 @@ export const dockRemodelableShipsSelector = createSelector(
     remodelIndex,
     uniqueMap,
     kaisouMaterials,
-    activePlanShipIdMap,
+    activePlanByShipId,
     fleetIdByShip
   ) => {
     const remodelContext = {
@@ -490,6 +508,7 @@ export const dockRemodelableShipsSelector = createSelector(
           ...tree.nodes.filter(n => n.role !== 'past').map(n => n.name),
         ]).filter(Boolean)
 
+        const activePlan = activePlanByShipId[ship.api_id] || null
         return {
           shipId: ship.api_id,
           shipMasterId: masterId,
@@ -501,7 +520,8 @@ export const dockRemodelableShipsSelector = createSelector(
           currentExp: ship.api_exp?.[0] || 0,
           isLocked: ship.api_locked === 1,
           fleetIndex,
-          activePlanId: activePlanShipIdMap[ship.api_id] || null,
+          activePlanId: activePlan ? activePlan.id : null,
+          activePlanTargetLv: activePlan ? Number(activePlan.targetLevel || 0) : null,
           searchableNames,
           ...tree,
         }

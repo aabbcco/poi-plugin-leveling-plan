@@ -21,8 +21,10 @@ import {
   $shipsSelector,
   $equipmentsSelector,
   kaisouMaterialsSelector,
+  plansSelector,
+  shipUniqueMapSelector,
 } from '../../utils/selectors'
-import { createPlan, updatePlan, validatePlan } from '../../utils/plan-helpers'
+import { createPlan, updatePlan, validatePlan, findDuplicateActivePlan } from '../../utils/plan-helpers'
 import {
   getRemodelLevelsForShip,
   getShipRemodelDetail,
@@ -41,7 +43,7 @@ class PlanForm extends Component {
   }
 
   buildInitialState = (props) => {
-    const { editingPlan, prefill } = props
+    const { editingPlan, prefill, targetLevelOverride } = props
     const isFarming = props.planType === 'farming' || (editingPlan && editingPlan.type === 'farming')
 
     let selectionMode = 'shipName'
@@ -52,6 +54,10 @@ class PlanForm extends Component {
     }
 
     const usePrefill = !editingPlan && !isFarming && prefill && prefill.shipId
+    const hasEditTargetOverride = editingPlan
+      && !isFarming
+      && targetLevelOverride !== undefined
+      && targetLevelOverride !== null
 
     return {
       shipId: editingPlan
@@ -61,10 +67,12 @@ class PlanForm extends Component {
         ? (editingPlan.startLevel !== undefined && editingPlan.startLevel !== null ? String(editingPlan.startLevel) : '')
         : (usePrefill && prefill.startLevel !== undefined && prefill.startLevel !== null ? String(prefill.startLevel) : '1'),
       targetLevel: editingPlan
-        ? (editingPlan.targets ? '' : String(editingPlan.targetLevel))
+        ? (hasEditTargetOverride ? String(targetLevelOverride) : (editingPlan.targets ? '' : String(editingPlan.targetLevel)))
         : (usePrefill && prefill.targetLevel !== undefined && prefill.targetLevel !== null ? String(prefill.targetLevel) : ''),
       maps: editingPlan ? editingPlan.maps : [],
       errors: [],
+      duplicatePlanId: null,
+      duplicateFromConfig: false,
       selectionMode,
       selectedTargets,
     }
@@ -84,7 +92,11 @@ class PlanForm extends Component {
   }
 
   handleShipChange = (shipId) => {
-    this.setState({ shipId })
+    this.setState({
+      shipId,
+      duplicatePlanId: null,
+      duplicateFromConfig: false,
+    })
     const { planType, editingPlan, ships } = this.props
     const isFarming = planType === 'farming' || (editingPlan && editingPlan.type === 'farming')
     if (!isFarming && shipId) {
@@ -97,13 +109,45 @@ class PlanForm extends Component {
     this.setState({ maps })
   }
 
+  handleSwitchToExistingPlan = (duplicatePlanId) => {
+    const { onSwitchToEdit, ships } = this.props
+    const { shipId, targetLevel } = this.state
+    if (!onSwitchToEdit || !duplicatePlanId) return
+    const selectedShip = shipId ? ships[parseInt(shipId, 10)] : null
+    const trimmedTarget = typeof targetLevel === 'string' ? targetLevel.trim() : String(targetLevel || '').trim()
+    let validDraftTarget = null
+    if (selectedShip && /^\d+$/.test(trimmedTarget)) {
+      const parsed = Number(trimmedTarget)
+      if (Number.isSafeInteger(parsed) && parsed > selectedShip.api_lv && parsed <= MAX_LEVEL) {
+        validDraftTarget = parsed
+      }
+    }
+    onSwitchToEdit(duplicatePlanId, validDraftTarget)
+  }
+
   commitPlan = (plan, ship = null) => {
+    const { editingPlan, plans, shipUniqueMap, $ships } = this.props
     const validation = validatePlan(plan, ship)
-    if (!validation.valid) {
-      this.setState({ errors: validation.errors })
+    const duplicatePlan = (!editingPlan && plan.type !== 'farming')
+      ? findDuplicateActivePlan(plans, plan.shipId, { ship, shipUniqueMap, $ships })
+      : null
+    if (!validation.valid || duplicatePlan) {
+      this.setState({
+        errors: validation.errors,
+        duplicatePlanId: duplicatePlan ? duplicatePlan.id : null,
+        duplicateFromConfig: false,
+      })
       return
     }
-    this.props.onSave(plan)
+    this.setState({ errors: [], duplicatePlanId: null, duplicateFromConfig: false })
+    const saveResult = this.props.onSave(plan, { ship, shipUniqueMap, $ships })
+    if (saveResult && typeof saveResult === 'object' && saveResult.ok === false && saveResult.duplicatePlanId) {
+      this.setState({
+        errors: [],
+        duplicatePlanId: saveResult.duplicatePlanId,
+        duplicateFromConfig: true,
+      })
+    }
   }
 
   handleSubmit = () => {
@@ -127,7 +171,7 @@ class PlanForm extends Component {
 
       const masterShipId = parseInt(shipId, 10)
       if (!$ships[masterShipId]) {
-        this.setState({ errors: ['Ship master data not found'] })
+        this.setState({ errors: ['Ship master data not found'], duplicatePlanId: null, duplicateFromConfig: false })
         return
       }
 
@@ -147,12 +191,12 @@ class PlanForm extends Component {
     const effectiveShipId = editingPlan ? editingPlan.shipId : parseInt(shipId, 10)
     const ship = ships[effectiveShipId]
     if (!ship) {
-      this.setState({ errors: ['Ship not found'] })
+      this.setState({ errors: ['Ship not found'], duplicatePlanId: null, duplicateFromConfig: false })
       return
     }
 
     if (!$ships[ship.api_ship_id]) {
-      this.setState({ errors: ['Ship master data not found'] })
+      this.setState({ errors: ['Ship master data not found'], duplicatePlanId: null, duplicateFromConfig: false })
       return
     }
 
@@ -181,12 +225,32 @@ class PlanForm extends Component {
       $ships,
       $equips = {},
       kaisouMaterials = null,
+      plans = {},
       planType,
+      onSwitchToEdit,
     } = this.props
     const {
-      shipId, startLevel, targetLevel, maps, errors, selectionMode, selectedTargets,
+      shipId,
+      startLevel,
+      targetLevel,
+      maps,
+      errors,
+      duplicatePlanId,
+      duplicateFromConfig,
+      selectionMode,
+      selectedTargets,
     } = this.state
     const isFarming = planType === 'farming' || (editingPlan && editingPlan.type === 'farming')
+    const planInProps = duplicatePlanId && plans ? plans[duplicatePlanId] : null
+    const hasActiveDuplicate = Boolean(
+      duplicatePlanId
+      && onSwitchToEdit
+      && (
+        planInProps
+          ? (planInProps.type !== 'farming' && !planInProps.completed)
+          : duplicateFromConfig
+      )
+    )
 
     const selectedShip = !isFarming && shipId ? ships[parseInt(shipId, 10)] : null
     const currentLevel = selectedShip ? selectedShip.api_lv : 0
@@ -226,6 +290,20 @@ class PlanForm extends Component {
         style={{ width: '94vw', maxWidth: 640 }}
       >
         <DialogBody>
+          {hasActiveDuplicate && (
+            <Callout intent={Intent.DANGER} style={{ marginBottom: 12 }}>
+              <div>{__('This ship already has an active plan')}</div>
+              <div style={{ marginTop: 8 }}>
+                <Button
+                  intent={Intent.PRIMARY}
+                  icon="edit"
+                  onClick={() => this.handleSwitchToExistingPlan(duplicatePlanId)}
+                >
+                  {__('Edit existing plan')}
+                </Button>
+              </div>
+            </Callout>
+          )}
           {errors.length > 0 && (
             <Callout intent={Intent.DANGER} style={{ marginBottom: 12 }}>
               <ul style={{ margin: 0, paddingLeft: 18 }}>
@@ -381,12 +459,14 @@ class PlanForm extends Component {
 }
 
 const mapStateToProps = createSelector(
-  [ourShipsSelector, $shipsSelector, $equipmentsSelector, kaisouMaterialsSelector],
-  (ships, $ships, $equips, kaisouMaterials) => ({
+  [ourShipsSelector, $shipsSelector, $equipmentsSelector, kaisouMaterialsSelector, plansSelector, shipUniqueMapSelector],
+  (ships, $ships, $equips, kaisouMaterials, plans, shipUniqueMap) => ({
     ships,
     $ships,
     $equips,
     kaisouMaterials,
+    plans,
+    shipUniqueMap,
   })
 )
 

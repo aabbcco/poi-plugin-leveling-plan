@@ -2,12 +2,16 @@ import React, { Component } from 'react'
 import PropTypes from 'prop-types'
 import { connect } from 'react-redux'
 import { createSelector } from 'reselect'
-import { Button, InputGroup, Tab, Tabs, Classes, Intent, Icon, Popover } from '@blueprintjs/core'
+import { Button, InputGroup, Tab, Tabs, Tag, Classes, Intent, Icon, Popover } from '@blueprintjs/core'
 import classnames from 'classnames'
 import _ from 'lodash'
 import Fuse from 'fuse.js'
 import styled from 'styled-components'
-import { shipMenuDataSelector, masterShipMenuDataSelector } from '../../utils/selectors'
+import {
+  shipMenuDataSelector,
+  masterShipMenuDataSelector,
+  activePlanByShipIdSelector,
+} from '../../utils/selectors'
 import { catMap, searchOptions } from '../../utils/constants'
 
 const { __ } = window.i18n['poi-plugin-leveling-plan']
@@ -35,17 +39,24 @@ const ShipList = styled.ul`
 
 const ShipItem = styled.li`
   display: flex;
+  align-items: center;
   padding: 0.45em 0.9em;
 `
 
 const ShipLv = styled.span`
   width: 4.2em;
+  flex-shrink: 0;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
   opacity: 0.8;
 `
 
 const ShipName = styled.span`
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 `
 
 class ShipSelectorMenu extends Component {
@@ -53,6 +64,7 @@ class ShipSelectorMenu extends Component {
     ships: PropTypes.array.isRequired,
     onSelect: PropTypes.func.isRequired,
     mode: PropTypes.string,
+    activePlanByShipId: PropTypes.object,
   }
 
   constructor(props) {
@@ -94,7 +106,7 @@ class ShipSelectorMenu extends Component {
   }
 
   renderShipList(type, rankMap) {
-    const { ships, mode } = this.props
+    const { ships, mode, activePlanByShipId } = this.props
     const isMaster = mode === 'master'
     const allowedStypes = type === 'all' ? null : (catMap[type] || [])
 
@@ -125,7 +137,12 @@ class ShipSelectorMenu extends Component {
               )}
             >
               {!isMaster && <ShipLv>Lv.{ship.api_lv}</ShipLv>}
-              <ShipName>{ship.api_name}</ShipName>
+              <ShipName className={Classes.FILL}>{ship.api_name}</ShipName>
+              {!isMaster && activePlanByShipId && activePlanByShipId[ship.api_id] && (
+                <Tag minimal intent={Intent.PRIMARY} style={{ flexShrink: 0 }}>
+                  {__('In Plan')}
+                </Tag>
+              )}
             </ShipItem>
           ))
           .value()}
@@ -191,6 +208,7 @@ class ShipSelectorImpl extends Component {
     placeholder: PropTypes.string,
     ships: PropTypes.array.isRequired,
     mode: PropTypes.string,
+    activePlanByShipId: PropTypes.object,
   }
 
   handleSelect = (shipId) => {
@@ -198,7 +216,7 @@ class ShipSelectorImpl extends Component {
   }
 
   render() {
-    const { value, disabled, placeholder, ships, mode } = this.props
+    const { value, disabled, placeholder, ships, mode, activePlanByShipId } = this.props
     const isMaster = mode === 'master'
 
     const selectedShip = value
@@ -211,7 +229,14 @@ class ShipSelectorImpl extends Component {
 
     return (
       <Popover
-        content={<ShipSelectorMenu ships={ships} onSelect={this.handleSelect} mode={mode} />}
+        content={
+          <ShipSelectorMenu
+            ships={ships}
+            onSelect={this.handleSelect}
+            mode={mode}
+            activePlanByShipId={activePlanByShipId}
+          />
+        }
         disabled={disabled}
         placement="bottom-start"
         popoverClassName="lp-popover"
@@ -230,9 +255,10 @@ class ShipSelectorImpl extends Component {
 }
 
 const mapStateToProps = createSelector(
-  [shipMenuDataSelector],
-  (ships) => ({
+  [shipMenuDataSelector, activePlanByShipIdSelector],
+  (ships, activePlanByShipId) => ({
     ships,
+    activePlanByShipId,
     mode: 'instance',
   })
 )
