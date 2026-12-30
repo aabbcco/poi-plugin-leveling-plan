@@ -19,12 +19,19 @@ function collectFiles(dir, ext) {
   return results
 }
 
-function getAllSourceEsFiles() {
+function collectSourceFiles(dir) {
   return [
-    path.join(ROOT, 'index.es'),
-    ...collectFiles(path.join(ROOT, 'views'), '.es'),
-    ...collectFiles(path.join(ROOT, 'utils'), '.es'),
-    ...collectFiles(path.join(ROOT, 'services'), '.es'),
+    ...collectFiles(dir, '.ts'),
+    ...collectFiles(dir, '.tsx'),
+  ].filter(file => !file.endsWith('.d.ts'))
+}
+
+function getAllSourceFiles() {
+  return [
+    path.join(ROOT, 'index.ts'),
+    ...collectSourceFiles(path.join(ROOT, 'views')),
+    ...collectSourceFiles(path.join(ROOT, 'utils')),
+    ...collectSourceFiles(path.join(ROOT, 'services')),
   ]
 }
 
@@ -161,7 +168,7 @@ describe('poi v12 / Blueprint 6 migration hygiene', () => {
   })
 
   it('removes react-bootstrap, overlay shim, path-extra, legacy bp classes, and native confirm/alert', () => {
-    const files = getAllSourceEsFiles()
+    const files = getAllSourceFiles()
     assert.ok(files.length > 0)
 
     for (const file of files) {
@@ -182,7 +189,7 @@ describe('poi v12 / Blueprint 6 migration hygiene', () => {
   })
 
   it('ensures all literal __() i18n keys exist in en-US.json (parity enforced by assets-integrity)', () => {
-    const files = getAllSourceEsFiles()
+    const files = getAllSourceFiles()
     const usedKeys = new Set()
     const pattern = /\b__\(\s*(['"])([^'"\\]+)\1\s*\)/g
 

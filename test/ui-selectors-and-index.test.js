@@ -1121,7 +1121,7 @@ describe('utils/components/plan-settings nested MapExperienceOverview & SyncCard
   })
 })
 
-describe('index.es', () => {
+describe('index.ts', () => {
   beforeEach(() => {
     clearDistCache()
     resetWindow()

@@ -8,3 +8,4 @@ services/**/*.js
 *.tgz
 *.zip
 dist/
+.ts-build/

@@ -153,8 +153,8 @@ describe('bundled assets & i18n integrity', () => {
     assert.equal(byLocale['ja-JP']['This plan is no longer editable'], 'この計画は編集できなくなりました')
   })
 
-  it('removes legacy 899 boiler label from useitem-icon.es', () => {
-    const source = fs.readFileSync(path.join(ROOT, 'utils/components/useitem-icon.es'), 'utf8')
+  it('removes legacy 899 boiler label from useitem-icon.tsx', () => {
+    const source = fs.readFileSync(path.join(ROOT, 'utils/components/useitem-icon.tsx'), 'utf8')
     assert.doesNotMatch(source, /899\s*:\s*['"]缶['"]/)
   })
 })

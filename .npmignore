@@ -1,15 +1,19 @@
-# Source files - only transpiled .js files are needed
-**/*.es
+# Source files - only compiled .js files are needed
+**/*.ts
+**/*.tsx
 
 # Development files
 .git
 .gitignore
 .eslintrc.js
+tsconfig.json
+types/
 .vscode
 .DS_Store
 
 # Build artifacts
 dist/
+.ts-build/
 *.tgz
 *.zip
 

@@ -11,12 +11,8 @@ const path = require('path')
 const ROOT_DIR = path.join(__dirname, '..')
 const DIST_DIR = path.join(ROOT_DIR, 'dist')
 
-// Files and directories to copy
+// Static files and directories to copy (JS modules are emitted from .ts-build/)
 const COPY_ITEMS = [
-  { src: 'index.js', required: true },
-  { src: 'views', type: 'dir', required: true },
-  { src: 'utils', type: 'dir', required: true },
-  { src: 'services', type: 'dir', required: true },
   { src: 'i18n', type: 'dir', required: true },
   { src: 'assets', type: 'dir', required: true },
   { src: 'README.md', required: false },
@@ -26,26 +22,96 @@ const COPY_ITEMS = [
 
 // Files to exclude (glob patterns)
 const EXCLUDE_PATTERNS = [
-  '.es',              // Source files (*.es)
+  '.ts',              // TypeScript source & declaration files (*.ts, *.d.ts)
+  '.tsx',             // TypeScript JSX source files (*.tsx)
   '.DS_Store',        // macOS files
   'node_modules',     // Dependencies
 ]
+
+const TS_BUILD_DIR = path.join(ROOT_DIR, '.ts-build')
+const TS_COPY_ITEMS = ['index.js', 'views', 'utils', 'services']
 
 /**
  * Check if a file should be excluded
  */
 function shouldExclude(filePath) {
-  // Get the filename from the path
   const fileName = path.basename(filePath)
-  
-  return EXCLUDE_PATTERNS.some(pattern => {
-    // Check if it's a file extension pattern
-    if (pattern.startsWith('.')) {
-      return fileName.endsWith(pattern)
+  if (fileName === '.DS_Store') return true
+  if (filePath.split(path.sep).includes('node_modules')) return true
+
+  return EXCLUDE_PATTERNS.some(pattern => (
+    pattern.startsWith('.') && pattern !== '.DS_Store' && fileName.endsWith(pattern)
+  ))
+}
+
+/**
+ * Append `module.exports = exports.default;` for pure default-export TS modules
+ * to match babel-plugin-add-module-exports behavior previously used by poi-util-transpile.
+ */
+function addDefaultExportShimIfNeeded(code) {
+  if (!code.includes('Object.defineProperty(exports, "__esModule", { value: true });')) {
+    return code
+  }
+  if (/^module\.exports\s*=/m.test(code)) {
+    return code
+  }
+  if (!/^exports\.default\s*=/m.test(code)) {
+    return code
+  }
+  if (/__exportStar\(/.test(code) || /\bObject\.assign\(\s*exports\b/.test(code) || /^exports\[/m.test(code)) {
+    return code
+  }
+  const propMatches = [...code.matchAll(/Object\.defineProperty\(exports,\s*["']([^"']+)["']/g)]
+  if (propMatches.some(m => m[1] !== '__esModule')) {
+    return code
+  }
+  const exportMatches = [...code.matchAll(/^exports\.([A-Za-z_$][A-Za-z0-9_$]*)\s*=/gm)]
+  if (exportMatches.some(m => m[1] !== 'default' && m[1] !== '__esModule')) {
+    return code
+  }
+  return `${code.trimEnd()}\nmodule.exports = exports.default;\n`
+}
+
+async function copyTsFile(srcPath, destPath) {
+  await fs.ensureDir(path.dirname(destPath))
+  const code = await fs.readFile(srcPath, 'utf8')
+  const output = addDefaultExportShimIfNeeded(code)
+  await fs.writeFile(destPath, output, 'utf8')
+}
+
+async function copyTsDirectory(srcDir, destDir) {
+  const entries = await fs.readdir(srcDir)
+  for (const name of entries) {
+    const srcPath = path.join(srcDir, name)
+    const destPath = path.join(destDir, name)
+    const stats = await fs.stat(srcPath)
+    if (stats.isDirectory()) {
+      await copyTsDirectory(srcPath, destPath)
+    } else if (name.endsWith('.js')) {
+      await copyTsFile(srcPath, destPath)
     }
-    // Check if it's a directory/file name
-    return filePath.includes(pattern)
-  })
+  }
+}
+
+/**
+ * Overlay compiled TypeScript .js files from .ts-build/ into a target root directory
+ */
+async function overlayTsBuild(targetDir, label) {
+  if (!await fs.pathExists(TS_BUILD_DIR)) return
+  console.log(`📦 Overlaying TypeScript build artifacts into ${label}...`)
+  for (const rel of TS_COPY_ITEMS) {
+    const srcPath = path.join(TS_BUILD_DIR, rel)
+    if (!await fs.pathExists(srcPath)) continue
+    const destPath = path.join(targetDir, rel)
+    const stats = await fs.stat(srcPath)
+    if (stats.isDirectory()) {
+      await copyTsDirectory(srcPath, destPath)
+      console.log(`  ✓ Overlaid directory: .ts-build/${rel}/`)
+    } else if (rel.endsWith('.js')) {
+      await copyTsFile(srcPath, destPath)
+      console.log(`  ✓ Overlaid file: .ts-build/${rel}`)
+    }
+  }
 }
 
 /**
@@ -73,6 +139,15 @@ async function copyWithFilter(src, dest) {
   }
 }
 
+async function ensureTsBuildExists() {
+  const tsIndexJsPath = path.join(TS_BUILD_DIR, 'index.js')
+  if (!await fs.pathExists(tsIndexJsPath)) {
+    console.error('❌ Error: .ts-build/index.js not found!')
+    console.error('   Please run "npm run build:transpile" first to compile TypeScript source files')
+    process.exit(1)
+  }
+}
+
 /**
  * Main build function
  */
@@ -86,22 +161,15 @@ async function build() {
     await fs.ensureDir(DIST_DIR)
     console.log('  ✓ Cleaned\n')
 
-    // Step 2: Check if .js files exist (transpiled)
-    const indexJsPath = path.join(ROOT_DIR, 'index.js')
-    if (!await fs.pathExists(indexJsPath)) {
-      console.error('❌ Error: index.js not found!')
-      console.error('   Please run "npm run build:transpile" first to transpile .es files')
-      process.exit(1)
-    }
+    // Step 2: Check if compiled TypeScript output exists
+    await ensureTsBuildExists()
 
-    // Step 3: Copy files to dist
-    console.log('📦 Copying files to dist/...')
+    // Step 3: Copy static files to dist
+    console.log('📦 Copying static files to dist/...')
     for (const item of COPY_ITEMS) {
       const srcPath = path.join(ROOT_DIR, item.src)
-      
-      // Check if source exists
       const exists = await fs.pathExists(srcPath)
-      
+
       if (!exists) {
         if (item.required) {
           console.error(`❌ Error: Required ${item.type || 'file'} not found: ${item.src}`)
@@ -114,6 +182,9 @@ async function build() {
 
       await copyWithFilter(item.src, item.src)
     }
+
+    // Step 3b: Copy TypeScript compiled JS files from .ts-build/
+    await overlayTsBuild(DIST_DIR, 'dist/')
     console.log()
 
     // Step 4: Create a minimal package.json for dist
@@ -202,7 +273,16 @@ function formatBytes(bytes) {
 
 // Run build
 if (require.main === module) {
-  build()
+  if (process.argv.includes('--sync-root')) {
+    ensureTsBuildExists()
+      .then(() => overlayTsBuild(ROOT_DIR, 'repo root'))
+      .catch(error => {
+        console.error('❌ Failed to sync .ts-build/ to root:', error.message)
+        process.exit(1)
+      })
+  } else {
+    build()
+  }
 }
 
 module.exports = build

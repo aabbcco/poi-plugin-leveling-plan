@@ -72,7 +72,8 @@ npm run build:all
 ### Build Scripts
 
 - `npm run build` - Full build (transpile + dist)
-- `npm run build:transpile` - Transpile .es files to .js
+- `npm run build:transpile` - Compile TypeScript (.ts/.tsx) files to .js
+- `npm run typecheck` - Run strict TypeScript type check (`tsc --noEmit`)
 - `npm run build:dist` - Create dist/ directory
 - `npm run build:npm` - Create .tgz package
 - `npm run build:zip` - Create .zip package
@@ -83,15 +84,17 @@ npm run build:all
 
 ```
 poi-plugin-leveling-plan/
-├── index.es                 # Plugin entry point
+├── index.ts                 # Plugin entry point
 ├── views/                   # Entry view
-│   └── leveling-plan-area.es
+│   └── leveling-plan-area.tsx
 ├── utils/                   # Utility functions & React components
 │   └── components/
 ├── services/                # Business logic
+├── types/                   # Shared TypeScript definitions
 ├── test/                    # Unit tests
 ├── i18n/                    # Translations
 ├── assets/                  # Static assets
+├── tsconfig.json            # TypeScript compiler config
 └── scripts/                 # Build & test scripts
 ```
 
